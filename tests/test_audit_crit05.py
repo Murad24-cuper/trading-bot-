@@ -1,6 +1,5 @@
 from types import SimpleNamespace
 from datetime import datetime, timezone
-import pytest
 from src.executor import Executor
 from src.models import Signal
 

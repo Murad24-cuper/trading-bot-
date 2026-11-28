@@ -1,21 +1,27 @@
-"""Render-level health checks for the local Streamlit dashboard."""
+"""Health check for the web panel (src/panel, FastAPI): it answers /api/session over HTTP.
+
+The panel runs in its own container (tradingbot-dashboard, port 8000). PANEL_URL overrides the address."""
 from __future__ import annotations
 
-from pathlib import Path
+import json
+import os
+import urllib.request
+
+DEFAULT_URL = 'http://127.0.0.1:8000'
 
 
-def check_dashboard_render(root: str | Path | None = None, timeout: int = 30) -> tuple[bool, str]:
-    """Run the dashboard once and fail when Streamlit renders an exception."""
-    from streamlit.testing.v1 import AppTest
+def panel_url() -> str:
+    return (os.getenv('PANEL_URL') or DEFAULT_URL).rstrip('/')
 
-    project_root = Path(root) if root is not None else Path(__file__).resolve().parents[2]
-    app_path = project_root / 'src' / 'dashboard' / 'app.py'
+
+def check_panel(url: str | None = None, timeout: float = 5.0) -> tuple[bool, str]:
+    """True when the panel answers /api/session with JSON."""
+    base = (url or panel_url()).rstrip('/')
     try:
-        app_test = AppTest.from_file(str(app_path))
-        app_test.run(timeout=timeout)
+        with urllib.request.urlopen(f'{base}/api/session', timeout=timeout) as response:
+            body = json.loads(response.read().decode('utf-8'))
     except Exception as exc:
-        return False, f'Dashboard failed to start: {type(exc).__name__}: {exc}'
-    exceptions = [str(getattr(item, 'value', item)) for item in app_test.exception]
-    if exceptions:
-        return False, f'Dashboard rendered exception: {exceptions[0]}'
-    return True, 'Dashboard rendered without Streamlit exceptions.'
+        return False, f'Panel cavab vermir ({base}): {type(exc).__name__}: {exc}'
+    if not isinstance(body, dict) or 'authenticated' not in body:
+        return False, f'Panel gözlənilməyən cavab verdi ({base})'
+    return True, f'Panel işləyir ({base})'

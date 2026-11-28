@@ -42,3 +42,9 @@ logs/
 public_host.env
 config.yaml.bak*
 config.yaml.before-sections
+
+# Tool caches
+.ruff_cache/
+.mypy_cache/
+panel_auth.json
+panel_secret

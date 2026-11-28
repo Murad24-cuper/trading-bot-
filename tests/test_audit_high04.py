@@ -1,5 +1,4 @@
 import pandas as pd
-import pytest
 from src.parquet_compat import install_parquet_fallback
 
 def test_parquet_fallback_preserves_dataframe_structure(tmp_path):

@@ -1,5 +1,4 @@
 """Tests for research validation toolkit: random benchmark, walk-forward, deflated Sharpe."""
-import pytest
 from src.research.validation import random_entry_benchmark, walk_forward_share, deflated_sharpe_ratio
 
 def test_random_entry_benchmark():

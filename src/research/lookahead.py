@@ -10,7 +10,6 @@ decision is evaluated with the normal candle count and with four times as many. 
 the live results depend on `scanner.candle_count`, so the test and the live bot can disagree.
 """
 from __future__ import annotations
-import math
 
 import numpy as np
 import pandas as pd

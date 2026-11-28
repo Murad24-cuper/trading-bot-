@@ -175,7 +175,6 @@ def test_open_groups_include_fresh_quotes_rejected_by_volatility_filter(tmp_path
     assert scanner.last_scan_stats['signals']==0
 
 def test_cached_m1_history_refetches_when_longer_spread_window_is_needed(tmp_path,monkeypatch):
-    import src.scanner as scanner_module
     from src import market_data
     class MT5:
         def symbol_info(self,symbol): return SimpleNamespace(point=.0001)

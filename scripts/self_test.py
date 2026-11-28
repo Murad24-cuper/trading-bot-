@@ -2,10 +2,10 @@
 from __future__ import annotations
 from pathlib import Path
 from datetime import datetime,timezone
-import argparse,os,shutil,socket,sqlite3,subprocess,sys,json
+import argparse,shutil,sqlite3,subprocess,sys,json
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from src.config import load_settings
-from src.dashboard.health import check_dashboard_render
+from src.dashboard.health import check_panel
 
 def main():
     if hasattr(sys.stdout,'reconfigure'): sys.stdout.reconfigure(encoding='utf-8',errors='replace')
@@ -33,12 +33,8 @@ def main():
     try: gate=json.loads((settings.data_dir/'brain'/'gate.json').read_text(encoding='utf-8'))
     except (OSError,ValueError): gate={}
     check('Beyin təhlükəsiz rejimi',not settings.config.get('brain',{}).get('enabled',False) or gate.get('status')=='PASS','Qəbul yoxlamasından keçməyən beyin müşahidə rejimində qalmalıdır.')
-    try:
-        with socket.create_connection(('127.0.0.1',8501),timeout=2): dashboard=True
-    except OSError: dashboard=False
-    check('Panel socket',dashboard,'Panel 127.0.0.1:8501 ünvanında dinləməlidir.')
-    dashboard_render, dashboard_detail = check_dashboard_render(root)
-    check('Panel render',dashboard_render,dashboard_detail)
+    panel_ok, panel_detail = check_panel()
+    check('Panel',panel_ok,panel_detail)
     if args.mt5:
         from src.mt5_client import MT5Client
         try:

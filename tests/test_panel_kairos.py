@@ -50,9 +50,15 @@ def test_flow_without_market_file_has_no_paths(tmp_path):
 def test_new_page_and_classic(panel):  # noqa: F811
     client, _, _ = panel
     page = client.get('/').text
-    assert '/static/k/kairos.js?v=' in page and '/static/k/kairos.css?v=' in page
-    assert client.get('/classic').status_code == 404          # the old panel is gone
+    assert '/static/o/obs.js?v=' in page and '/static/o/obs3d.js?v=' in page and '/static/o/obs.css?v=' in page
+    old = client.get('/kohne').text                           # the previous panel stays until the new one is approved
+    assert '/static/k/kairos.js?v=' in old and '/static/k/kairos.css?v=' in old
+    assert client.get('/classic').status_code == 404
+    for f in ('obs.js', 'obs3d.js', 'obs.css', 'fonts/ibm-plex-sans-latin-400-normal.woff2'):
+        assert client.get('/static/o/' + f).status_code == 200
     assert client.get('/static/k/kairos.js').status_code == 200
+    css = client.get('/static/o/obs.css').text
+    assert 'fonts.googleapis' not in page and 'PlexMono' in css           # fonts are served by the panel itself
 
 
 def test_flow_and_plan_endpoints(panel, monkeypatch):  # noqa: F811
@@ -134,3 +140,22 @@ def test_live_endpoint(panel):  # noqa: F811
     _market(root / 'data', datetime.now(timezone.utc))
     body = client.get('/api/live').json()
     assert {'live', 'pipeline', 'candidates'} <= set(body) and 'threads' in body['live'] and body['live']['symbols'][0]['open']
+
+
+def test_office_page_endpoint_and_switch(panel):  # noqa: F811
+    client, root, _ = panel
+    _login(client); h = {'X-Panel': '1'}
+    from src.panel import app as panel_app
+    assert client.get('/api/office').json()['ready'] in (True, False)
+    from src.office.core import Office
+    o = Office(panel_app.data_dir(), {}); o.heartbeat('muhafizeci', 'Mühafizəçi', 'r', 'working', 'salam')
+    d = client.get('/api/office').json()
+    assert d['ready'] and d['agents'][0]['say'] == 'salam' and d['act'] == {'muhafizeci': True, 'texnik': True} and 'kpi' in d
+    assert client.post('/api/office/act', json={'agent': 'muhafizeci', 'on': False}).status_code == 400      # no X-Panel header
+    assert client.post('/api/office/act', json={'agent': 'hakim', 'on': True}, headers=h).status_code == 400
+    assert client.post('/api/office/act', json={'agent': 'muhafizeci', 'on': False}, headers=h).json()['on'] is False
+    assert client.get('/api/office').json()['act']['muhafizeci'] is False and not o.can_act('muhafizeci')
+    js = client.get('/static/k/kairos.js').text
+    assert "key: 'ofis'" in js and 'async function pageOffice' in js
+    js = client.get('/static/o/obs.js').text
+    assert "key: 'ofis'" in js and 'async function pageOffice' in js and 'isoRoom(' in js

@@ -2,8 +2,6 @@
 from pathlib import Path
 from types import SimpleNamespace
 from datetime import datetime, timezone, timedelta
-import json
-import pytest
 
 from src.executor import Executor
 from src.models import Signal
@@ -504,3 +502,23 @@ def test_record_partial_deal_unknown_comment(tmp_path):
                            commission=-1.5, swap=0, comment='unknown_reason')
     exe._record_partial_deal(row, deal)
     assert len(db.partial_closes) == 1
+
+
+def test_untouched_stop_with_price_rounding_is_not_a_moved_stop():
+    row = {'open_price': 7011.5, 'initial_risk': 38.14001324119636, 'sl': 7049.64, 'direction': 'sell'}
+    assert Executor._sl_was_moved(row) is False
+    assert Executor._sl_was_moved({**row, 'sl': 7030.0}) is True
+
+
+def test_planned_trade_tracks_peak_without_touching_the_position():
+    from types import SimpleNamespace as NS
+    updates = []
+    exe = Executor.__new__(Executor)
+    exe.mt5 = NS(POSITION_TYPE_BUY=0, symbol_info_tick=lambda s: NS(bid=104.0, ask=104.1))
+    exe.db = NS(update_open_trade=lambda t, **kw: updates.append((t, kw)))
+    exe._event = lambda *a, **k: None
+    p = NS(symbol='GOLD', type=0, price_open=100.0, sl=98.0, ticket=5)
+    exe._track_peak(p, {'ticket': 5, 'initial_risk': 2.0, 'peak_favorable_r': 1.0})
+    assert updates == [(5, {'peak_favorable_r': 2.0})]
+    updates.clear(); exe._track_peak(p, {'ticket': 5, 'initial_risk': 2.0, 'peak_favorable_r': 3.0})
+    assert updates == []

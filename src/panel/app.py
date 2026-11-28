@@ -19,7 +19,7 @@ import sqlite3
 import time
 
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from ..config import load_settings
@@ -427,6 +427,36 @@ def live_view():
             'candidates': [{k: c[k] for k in ('symbol', 'direction', 'strategy', 'stage', 'taken', 'now_r', 'reason', 'time')} for c in flow['candidates']]}
 
 
+@app.get('/api/office')
+def office_view(decisions: int = 60):
+    """The office of agents (src/office): who is doing what, recent decisions, the mistake book, learned settings."""
+    from ..office.core import Office
+    path = data_dir() / 'office.db'
+    if not path.is_file(): return {'agents': [], 'decisions': [], 'params': [], 'param_history': [], 'board': [], 'stats': {}, 'ready': False}
+    try: cfg = settings().config
+    except Exception: cfg = {}
+    out = Office(data_dir(), cfg).snapshot(max(1, min(int(decisions), 300))); out['ready'] = True
+    try:
+        con = sqlite3.connect(f'file:{db_path()}?mode=ro', uri=True)
+        today = _now().date().isoformat()
+        out['kpi'] = {'open': con.execute("SELECT count(*) FROM trades WHERE status='open'").fetchone()[0],
+                      'today_pnl': round(float(con.execute("SELECT coalesce(sum(profit+coalesce(commission,0)+coalesce(swap,0)),0) FROM trades WHERE status='closed' AND close_time>=?", (today,)).fetchone()[0]), 2)}
+        con.close()
+    except Exception:
+        out['kpi'] = {}
+    return out
+
+
+@app.post('/api/office/act')
+async def office_act(request: Request):
+    """Turn an acting agent's interventions on or off (kept in data/office.db; the bot reads it on its next decision)."""
+    from ..office.core import ACTING, Office
+    body = await request.json(); agent = str(body.get('agent', '')); on = body.get('on')
+    if agent not in ACTING or not isinstance(on, bool): raise HTTPException(400, 'Bu agent müdaxilə edə bilməz')
+    Office(data_dir(), settings().config).set_switch(agent, on)
+    return {'ok': True, 'agent': agent, 'on': on}
+
+
 @app.get('/api/hakim')
 def hakim_view(hours: int = 24):
     """Hakim (shadow): its recent decisions with every witness, next to what the time machine did."""
@@ -621,6 +651,7 @@ app.mount('/static', StaticFiles(directory=STATIC), name='static')
 
 
 KAIROS = STATIC / 'k'
+OBS = STATIC / 'o'
 
 
 def _page(folder: Path, prefix: str, names: tuple[str, ...]):
@@ -636,5 +667,11 @@ def _page(folder: Path, prefix: str, names: tuple[str, ...]):
 
 @app.get('/')
 def index():
-    """The Kairos panel (light theme)."""
+    """The Observatoriya panel (new UI)."""
+    return _page(OBS, '/static/o/', ('obs3d.js', 'obs.js', 'obs.css'))
+
+
+@app.get('/kohne')
+def index_old():
+    """The previous Kairos panel, kept until the new one is approved."""
     return _page(KAIROS, '/static/k/', ('kairos.js', 'kairos.css'))

@@ -4,7 +4,6 @@ from pathlib import Path
 from types import SimpleNamespace
 import json
 import threading
-import time
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
@@ -225,18 +224,6 @@ def test_single_instance_lock_blocks_second_instance_and_releases(tmp_path):
     second.release()
 
 
-def test_drift_settings_are_read_from_self_learning(tmp_path):
-    from src.bot import TradingBot
-    seen = {}
-    class DB:
-        def get_recent_brain_outcomes(self, window, magic): seen['window'] = window; return []
-    bot = SimpleNamespace(settings=SimpleNamespace(magic_number=7, config={'brain': {'enabled': True}, 'self_learning': {'live_drift_window': 42}}),
-                          monotonic=time.monotonic, _brain_drift_checked=-1e9, db=DB(), _data_dir=tmp_path,
-                          _event=lambda *a: None, _notify=lambda *a: None)
-    TradingBot._check_brain_drift(bot)
-    assert seen['window'] == 42
-
-
 def test_source_parses_with_python_311_rules():
     """Wine runs CPython; guard against 3.12-only syntax (e.g. backslash in f-string expression)."""
     import ast
@@ -305,27 +292,6 @@ def _live_brain_scanner(tmp_path, monkeypatch, accepted=True, equity=1000, brain
     return scanner, db
 
 
-def test_live_brain_raises_demo_risk_within_bounds(tmp_path, monkeypatch):
-    scanner, _ = _live_brain_scanner(tmp_path, monkeypatch)
-    result = scanner.scan_once()
-    assert result, 'accepted live brain signal should remain a candidate'
-    brain = result[0].features['brain']
-    assert brain['mode'] == 'live' and brain['sizing']['active']
-    assert 1.0 < brain['applied_risk_pct'] <= 2.0
-    # Volume follows the brain risk: risk money is the applied % of 1,000 equity.
-    assert result[0].risk_money == pytest.approx(1000 * brain['applied_risk_pct'] / 100, rel=.02)
-    assert rp.applied_risk_pct(scanner.settings.config, True, 'main', result[0].features) == pytest.approx(brain['applied_risk_pct'])
-
-
-def test_live_brain_rejection_blocks_signal(tmp_path, monkeypatch):
-    scanner, db = _live_brain_scanner(tmp_path, monkeypatch, accepted=False)
-    assert scanner.scan_once() == []
-    with db.connect() as connection:
-        reasons = [row[0] for row in connection.execute('SELECT skip_reason FROM signals')]
-    assert reasons and all(reason.startswith('brain filter') for reason in reasons)
-
-
-# ---------------------------------------------------------------- small balance (minimum lot)
 def test_min_lot_risk_money():
     from src.risk import min_lot_risk_money
     spec = {'trade_tick_value': 10, 'trade_tick_size': .0001, 'volume_min': .01}   # standard EURUSD: $10 per pip per lot
@@ -656,3 +622,9 @@ def test_hang_watchdog_restarts_only_a_stale_running_bot(tmp_path, monkeypatch):
     with sqlite3.connect(db) as c:
         c.execute("UPDATE bot_status SET status='stopped'")
         assert c.execute("SELECT COUNT(*) FROM bot_events WHERE source='watchdog'").fetchone()[0] == 1
+
+
+def test_retired_brain_never_scores_or_sizes_in_the_live_scanner():
+    src = (ROOT / 'src' / 'scanner.py').read_text(encoding='utf-8')
+    assert 'brain.checklist' not in src and 'brain.memory' not in src and 'brain.live' not in src and 'brain.sizing' not in src
+    assert '_check_brain_drift' not in (ROOT / 'src' / 'bot.py').read_text(encoding='utf-8')

@@ -100,8 +100,8 @@ def hourly_cost_cells(frames: dict[tuple[str,str],'pd.DataFrame'], specs: dict[s
     for (symbol,timeframe),frame in frames.items():
         spec=specs.get(symbol,{})
         point=float(spec.get("point_size",spec.get("point",0)) or 0)
-        tick_size=float(spec.get("trade_tick_size",spec.get("tick_size",0)) or 0)
-        tick_value=float(spec.get("trade_tick_value",spec.get("tick_value",0)) or 0)
+        from .symbol_spec import tick_size as spec_tick_size,tick_value as spec_tick_value
+        tick_size=spec_tick_size(spec); tick_value=spec_tick_value(spec,'plain')
         if not point or not tick_size or not tick_value or "spread" not in frame or frame.empty:
             continue
         import pandas as pd

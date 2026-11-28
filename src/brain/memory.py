@@ -1,6 +1,6 @@
 """Small, causal nearest-situation memory helpers (NumPy only)."""
 from __future__ import annotations
-from datetime import datetime,timezone,timedelta
+from datetime import datetime,timezone
 import numpy as np
 
 def situation_vector(candles: dict, context: dict | None=None, direction: str | None=None) -> np.ndarray:
@@ -134,7 +134,6 @@ def query_memory_batch(vectors, index: dict, query_times, symbols, k: int=300, e
     times_ns=times.astype('datetime64[ns]').astype(np.int64); purge_ns=int(purge/np.timedelta64(1,'ns'))
     codes,names=__import__('pandas').factorize(np.asarray(mem_symbols,dtype=object))
     code_of={str(name):number for number,name in enumerate(names)}
-    wins64=wins_all.astype(np.float64)
     cutoffs=[]
     for stamp in query_times:
         stamp=stamp.replace(tzinfo=timezone.utc) if stamp.tzinfo is None else stamp.astimezone(timezone.utc)

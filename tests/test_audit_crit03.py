@@ -1,6 +1,4 @@
 from types import SimpleNamespace
-from datetime import datetime, timezone
-import pytest
 from src.market_data import get_cost_estimate
 
 def test_fresh_account_zero_commission_passes_cost_gate():

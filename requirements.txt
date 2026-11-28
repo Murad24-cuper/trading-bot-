@@ -8,12 +8,8 @@ PyYAML==6.0.3
 ruamel.yaml==0.18.16
 pytest==9.2.0
 matplotlib==3.11.2
-streamlit==1.66.1
-graphviz==0.21
-streamlit-autorefresh==1.0.1
 requests==2.34.2
 defusedxml==0.7.1
-# Runtime parquet I/O is pinned to fastparquet explicitly. Streamlit also
-# requires pyarrow; its import does not change the selected project engine.
+# Runtime parquet I/O is pinned to fastparquet explicitly; pyarrow is the fallback engine (src/parquet_compat.py).
 fastparquet==2026.9.0
 pyarrow==19.0.1

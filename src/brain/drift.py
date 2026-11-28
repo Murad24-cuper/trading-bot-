@@ -1,6 +1,5 @@
 """Live calibration and expectancy guard for accepted brain trades."""
 from __future__ import annotations
-import math
 
 def assess_live_drift(rows: list[dict], window: int=100, max_calibration_error: float=.1,
                       min_expectancy_r: float=0.0) -> dict:

@@ -4,15 +4,12 @@ from pathlib import Path
 from datetime import datetime,timezone
 import math
 from .symbols import underlying_key,underlying_group
+from .symbol_spec import tick_size as spec_tick_size,tick_value as spec_tick_value
 
 def calc_volume(equity: float, risk_pct: float, entry: float, sl: float, symbol_spec: dict) -> tuple[float,str]:
     """Size from stop risk and round down to the broker volume step."""
     distance=abs(float(entry)-float(sl))
-    tick_value=float(symbol_spec.get('trade_tick_value_loss') or symbol_spec.get('trade_tick_value') or symbol_spec.get('tick_value') or 0)
-    tick_size=float(symbol_spec.get('trade_tick_size') or symbol_spec.get('tick_size') or 0)
-    contract_size=float(symbol_spec.get('trade_contract_size') or symbol_spec.get('contract_size') or 0)
-    if tick_value<=0 and contract_size>0 and tick_size>0 and distance>0:
-        tick_value=contract_size*tick_size
+    tick_value=spec_tick_value(symbol_spec,'loss',contract_fallback=True); tick_size=spec_tick_size(symbol_spec)
     minimum=float(symbol_spec.get('volume_min') or 0); step=float(symbol_spec.get('volume_step') or 0); maximum=float(symbol_spec.get('volume_max') or 0)
     if not all(math.isfinite(x) for x in (distance,tick_value,tick_size)) or distance<=0 or tick_value<=0 or tick_size<=0: return 0,'invalid stop or tick specification'
     if not math.isfinite(equity) or not math.isfinite(risk_pct) or equity<=0 or risk_pct<=0: return 0,'equity and risk percent must be positive'
@@ -31,10 +28,7 @@ def calc_volume(equity: float, risk_pct: float, entry: float, sl: float, symbol_
 def min_lot_risk_money(entry: float, sl: float, symbol_spec: dict, extra_cost_per_lot: float=0.0) -> float|None:
     """Money lost at the stop with the broker's minimum volume (plus optional cost per lot)."""
     distance=abs(float(entry)-float(sl))
-    tick_value=float(symbol_spec.get('trade_tick_value_loss') or symbol_spec.get('trade_tick_value') or symbol_spec.get('tick_value') or 0)
-    tick_size=float(symbol_spec.get('trade_tick_size') or symbol_spec.get('tick_size') or 0)
-    contract_size=float(symbol_spec.get('trade_contract_size') or symbol_spec.get('contract_size') or 0)
-    if tick_value<=0 and contract_size>0 and tick_size>0: tick_value=contract_size*tick_size
+    tick_value=spec_tick_value(symbol_spec,'loss',contract_fallback=True); tick_size=spec_tick_size(symbol_spec)
     minimum=float(symbol_spec.get('volume_min') or 0)
     values=(distance,tick_value,tick_size,minimum,float(extra_cost_per_lot))
     if not all(math.isfinite(x) for x in values) or distance<=0 or tick_value<=0 or tick_size<=0 or minimum<=0: return None
@@ -47,11 +41,7 @@ def calc_volume_stressed(equity: float, risk_pct: float, entry: float, sl: float
     if not math.isfinite(float(extra_cost_per_lot)) or float(extra_cost_per_lot)<0:
         return 0,'invalid stressed cost estimate'
     distance=abs(float(entry)-float(sl))
-    tick_value=float(symbol_spec.get('trade_tick_value_loss') or symbol_spec.get('trade_tick_value') or symbol_spec.get('tick_value') or 0)
-    tick_size=float(symbol_spec.get('trade_tick_size') or symbol_spec.get('tick_size') or 0)
-    contract_size=float(symbol_spec.get('trade_contract_size') or symbol_spec.get('contract_size') or 0)
-    if tick_value<=0 and contract_size>0 and tick_size>0 and distance>0:
-        tick_value=contract_size*tick_size
+    tick_value=spec_tick_value(symbol_spec,'loss',contract_fallback=True); tick_size=spec_tick_size(symbol_spec)
     if distance<=0 or tick_value<=0 or tick_size<=0: return 0,'invalid stop or tick specification'
     stressed_spec=dict(symbol_spec)
     stressed_spec['trade_tick_value_loss']=tick_value+float(extra_cost_per_lot)*tick_size/distance
@@ -135,9 +125,7 @@ def check_trade_allowed(signal, account, open_positions, pnl_today, pnl_week, se
     if signal.direction=='sell' and not tp<entry<sl: return False,'invalid SL/TP side for sell'
     cost=float(cost_estimate.get('cost',0) or 0) if isinstance(cost_estimate,dict) else float(cost_estimate or 0)
     spec=symbol_spec or {}
-    tick_value=float(spec.get('trade_tick_value_profit') or spec.get('trade_tick_value') or spec.get('tick_value') or spec.get('trade_tick_value_loss') or 0)
-    loss_tick_value=float(spec.get('trade_tick_value_loss') or spec.get('trade_tick_value') or spec.get('tick_value') or tick_value)
-    tick_size=float(spec.get('trade_tick_size') or spec.get('tick_size') or 0)
+    tick_value=spec_tick_value(spec,'profit'); loss_tick_value=spec_tick_value(spec,'loss') or tick_value; tick_size=spec_tick_size(spec)
     if volume is None or not all(math.isfinite(x) for x in (float(volume),tick_value,loss_tick_value,tick_size)) or volume<=0 or tick_value<=0 or loss_tick_value<=0 or tick_size<=0:
         return False,'cost-to-target estimate cannot be converted to money'
     target_money=abs(float(tp)-float(entry))/tick_size*tick_value*volume

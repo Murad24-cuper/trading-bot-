@@ -1,6 +1,5 @@
 from types import SimpleNamespace
 from datetime import datetime, timezone
-import pytest
 from src.bot import TradingBot
 from src.scanner import Candidate
 from src.models import Signal

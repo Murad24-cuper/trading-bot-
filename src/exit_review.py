@@ -55,7 +55,8 @@ def review_exits(db, mt5, now: datetime | None = None, review_minutes: int = 30,
             exit_r = ((exit_price - entry) if row['direction'] == 'buy' else (entry - exit_price)) / risk
             delta = None
             info = mt5.symbol_info(str(row['symbol']))
-            tick_value = float(getattr(info, 'trade_tick_value', 0) or 0); tick_size = float(getattr(info, 'trade_tick_size', 0) or 0)
+            from .symbol_spec import tick_size as spec_tick_size, tick_value as spec_tick_value
+            tick_value = spec_tick_value(info, 'plain'); tick_size = spec_tick_size(info)
             if tick_value > 0 and tick_size > 0:
                 risk_money = float(row.get('volume') or 0) * risk / tick_size * tick_value
                 delta = round((review_r - exit_r) * risk_money, 2)

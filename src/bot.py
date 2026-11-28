@@ -67,7 +67,7 @@ class TradingBot:
         self.notifier=TelegramNotifier(rate_limit_minutes=notify_cfg.get('rate_limit_minutes',5))
         self.telegram_commands=TelegramCommandPoller(self.db,ttl_seconds=int(cfg.get('live',{}).get('command_ttl_seconds',60)))
         self._health_failures=0; self._entries_health_blocked=False; self._trade_allowed=False; self._last_daily_summary=''; self._last_maintenance_day=''
-        self._data_dir=data_dir; self._brain_drift_checked=0.0; self._charts_written=-1e9; self._backup_day=None; self._exits_reviewed=-1e9; self._targets_learned=-1e9
+        self._data_dir=data_dir; self._charts_written=-1e9; self._backup_day=None; self._exits_reviewed=-1e9; self._targets_learned=-1e9
         self._protection_notified: set = set()
         self._history_refresh_cycle=0
         self._last_notified_trade_id=self.db.latest_trade_id() if hasattr(self.db,'latest_trade_id') else 0
@@ -106,23 +106,6 @@ class TradingBot:
     def _notify(self,event_type,message):
         try: self.notifier.send(event_type,message)
         except Exception as exc: log.warning('Telegram notification queue failed: %s',exc)
-    def _check_brain_drift(self):
-        brain=self.settings.config.get('brain',{})
-        if not brain.get('enabled',False) or self.monotonic()-self._brain_drift_checked<60: return
-        self._brain_drift_checked=self.monotonic()
-        from .brain.drift import assess_live_drift
-        learning=self.settings.config.get('self_learning',{})
-        # Drift settings live under self_learning in config.yaml; brain.* overrides when present.
-        def drift_setting(key,default): return brain.get(key,learning.get(key,default))
-        window=int(drift_setting('live_drift_window',100))
-        rows=self.db.get_recent_brain_outcomes(window,self.settings.magic_number)
-        result=assess_live_drift(rows,window,float(drift_setting('live_max_calibration_error',.1)),float(drift_setting('live_min_expectancy_r',0)))
-        if not result['trigger']: return
-        brain['enabled']=False; brain['shadow']=True
-        path=self._data_dir/'brain'/'live_gate.json'; path.parent.mkdir(parents=True,exist_ok=True)
-        path.write_text(json.dumps({'mode':'shadow','checked_at':self._now().isoformat(),'result':result},ensure_ascii=False,indent=2),encoding='utf-8')
-        message='Brain live rejimindən müşahidə rejiminə keçirildi: '+', '.join(result['reasons'])
-        self._event('CRITICAL',message); self._notify('brain_drift',message)
     def _health(self,now):
         """Check terminal permissions and stale ticks before evaluating entries."""
         mt5=self.client.mt5
@@ -373,7 +356,7 @@ class TradingBot:
                         outcome={'retcode':getattr(result,'retcode',None),'comment':getattr(result,'comment',None),'last_error':mt5.last_error(),'checked_request':checked_dict}
                         self._event('INFO',f'order_check {label} account={{mode:{account.trade_mode},margin_mode:{account.margin_mode},currency:{getattr(account,"currency",None)!r}}} symbol_info={{visible:{getattr(info,"visible",None)},trade_mode:{info.trade_mode},digits:{digits},point:{point},volume_min:{info.volume_min},volume_step:{info.volume_step},filling_mode:{info.filling_mode},trade_exemode:{info.trade_exemode},trade_stops_level:{info.trade_stops_level}}} request={json.dumps(typed,sort_keys=True)} result={json.dumps(outcome,default=str)}')
                         return outcome
-                    outcome=probe('minimal',dict(base))
+                    probe('minimal',dict(base))
                     positional_result=mt5.order_check(dict(base))
                     self._event('INFO',f'order_check minimal_positional result={{retcode:{getattr(positional_result,"retcode",None)},comment:{getattr(positional_result,"comment",None)!r},last_error:{mt5.last_error()!r}}}')
                     unpacked_result=mt5.order_check(**dict(base))
@@ -381,7 +364,7 @@ class TradingBot:
                     unpacked_request=unpacked_request._asdict() if unpacked_request is not None and hasattr(unpacked_request,'_asdict') else unpacked_request
                     self._event('INFO',f'order_check minimal_unpacked result={{retcode:{getattr(unpacked_result,"retcode",None)},comment:{getattr(unpacked_result,"comment",None)!r},request:{unpacked_request!r},last_error:{mt5.last_error()!r}}}')
                     request=dict(base); request['tp']=target
-                    outcome=probe('plus_tp',request)
+                    probe('plus_tp',request)
                     tagged=dict(request); tagged['comment']='exp:ts_mome:v1:H4'
                     tagged_outcome=probe('executor_tag',tagged)
                     for key in ('comment','tp','type_time','deviation','magic','price','sl'):
@@ -468,6 +451,8 @@ class TradingBot:
                 self.db.update_command(command_id,'failed',str(exc))
                 self._event('ERROR',f'Command {command_id} ({action}) failed: {exc}')
     def _signal_update(self,candidate,taken,reason,stage='risk'):
+        try: self._office_runtime().observe_signal(str(candidate.symbol),str(getattr(candidate,'strategy','')),bool(taken),str(reason or ''),stage)
+        except Exception: pass
         if not taken and reason and self._cycle_funnel is not None:
             key='order_rejections' if stage=='order' else 'risk_rejections'
             self._cycle_funnel[key][str(reason)]+=1
@@ -638,9 +623,6 @@ class TradingBot:
         self._event('INFO',f'Stop moved to entry for {position.symbol} #{ticket} (panel)')
     def _open_manual(self,signal_id,risk_pct,managed):
         """Open a signal the bot skipped, on the user's request, with fresh safety checks."""
-        from .models import Signal
-        from .risk import calc_volume
-        from .risk_profile import account_risk_profile,is_demo_account
         now=self._now()
         with self.db.connect() as connection:
             row=connection.execute('SELECT * FROM signals WHERE id=?',(int(signal_id),)).fetchone()
@@ -974,8 +956,8 @@ class TradingBot:
         planned_volume,planned_reason=calc_volume(state.equity,risk_pct,signal.entry_hint,signal.sl_price,spec)
         if planned_volume<=0:
             self._signal_update(candidate,False,planned_reason); return False
-        tick_size=float(spec.get('trade_tick_size') or spec.get('tick_size') or 0)
-        tick_value=float(spec.get('trade_tick_value_loss') or spec.get('trade_tick_value') or spec.get('tick_value') or 0)
+        from .symbol_spec import tick_size as spec_tick_size,tick_value as spec_tick_value
+        tick_size=spec_tick_size(spec); tick_value=spec_tick_value(spec,'loss')
         point=float(spec.get('point') or spec.get('point_size') or 0)
         cost_per_lot=float(candidate.cost.get('cost',0) or 0)/max(float(getattr(candidate,'volume',planned_volume) or planned_volume),1e-12)
         cost_per_lot+=2*float(self.settings.config.get('cost_model',{}).get('slippage_points',0))*point/tick_size*tick_value if tick_size>0 else float('inf')
@@ -994,8 +976,7 @@ class TradingBot:
             self._signal_update(candidate,False,volume_reason); return False
         risk_limit_pct=float(self.settings.config.get('risk',{}).get('max_total_open_risk_pct',5.0))
         def _risk_money(distance,trade_volume,trade_spec):
-            tick_size=float(trade_spec.get('trade_tick_size') or trade_spec.get('tick_size') or trade_spec.get('point_size') or trade_spec.get('point') or 0)
-            tick_value=float(trade_spec.get('trade_tick_value_loss') or trade_spec.get('trade_tick_value') or trade_spec.get('tick_value') or 0)
+            tick_size=spec_tick_size(trade_spec,('point_size','point')); tick_value=spec_tick_value(trade_spec,'loss')
             if tick_size<=0 or tick_value<=0: return float('inf')
             return abs(float(distance))/tick_size*tick_value*float(trade_volume)
         current_open_risk=0.0
@@ -1163,7 +1144,7 @@ class TradingBot:
         self._observed_utc_day=now.date()
     def _connected_cycle(self,now):
         self._cycle_reservations=[]
-        self._components(); account=self._account_type(); state=get_account_state(self.client.mt5); self._startup(state)
+        self._components(); self._account_type(); state=get_account_state(self.client.mt5); self._startup(state)
         self._check_clock(now)
         if hasattr(self.scanner,'_load_news_calendar'): self.scanner._load_news_calendar(now)
         calendar_unavailable=getattr(self.scanner,'_news_source','')=='fallback window'
@@ -1188,7 +1169,6 @@ class TradingBot:
         if pnl_week+floating<=-float(state.balance)*weekly_limit_pct/100 and self._weekly_limit_alert_week!=week_key:
             self._notify('weekly_loss','🛑 Həftəlik zərər limiti doldu; yeni əməliyyatlar dayandırıldı.'); self._weekly_limit_alert_week=week_key
         risk_cfg=self.settings.config['risk']
-        self._check_brain_drift()
         if hasattr(self.db,'refresh_adaptive_gates'):
             disabled=self.db.refresh_adaptive_gates(risk_cfg.get('gating_window',20),risk_cfg.get('gating_disable_hours',24),self.settings.magic_number,now)
             for gate in disabled: self._notify(f'adaptive_{gate["scope"]}_{gate["name"]}',f'⚠️ {gate["scope"]}: {gate["name"]} strategiyası/qrupu mənfi nəticəyə görə 24 saat söndürüldü.')
@@ -1271,7 +1251,17 @@ class TradingBot:
             self._last_snapshot=self.monotonic()
         if not self.trading_disabled: self.last_error=''
         self._set_status('managing_only' if self.trading_disabled else 'running',state.equity)
+        self._office_tick(now)
         return CycleResult(True,60.0 if market_closed else float(self.settings.config['loop']['interval_seconds']),market_closed)
+    def _office_runtime(self):
+        """The office of agents (src/office). Created on first use; never stops the bot."""
+        if getattr(self,'_office',None) is None:
+            from .office.runtime import OfficeRuntime
+            self._office=OfficeRuntime(self)
+        return self._office
+    def _office_tick(self,now):
+        try: self._office_runtime().tick(now)
+        except Exception as exc: log.warning('Office tick failed: %s: %s',type(exc).__name__,exc)
     def _record_error(self,exc):
         self.consecutive_errors+=1; self.last_error=str(exc)[:500]
         self._event('ERROR',f'Cycle {self.cycle_number} failed ({self.consecutive_errors}/{self.live["max_cycle_errors"]}): {self.last_error}')

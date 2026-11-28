@@ -1,8 +1,7 @@
 """Idempotent UTC maintenance jobs owned by the supervisor process."""
 from __future__ import annotations
-from datetime import datetime,timezone,timedelta
+from datetime import datetime,timezone
 from pathlib import Path
-import sqlite3
 
 def should_restart_for_memory(memory_mb: float|None, maximum_mb: float) -> bool:
     """Check a reported process working set against its configured ceiling."""

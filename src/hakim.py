@@ -22,7 +22,7 @@ from __future__ import annotations
 import json
 import math
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
 
 DEFAULTS = {'enabled': True, 'shadow': True, 'min_edge_r': 0.02, 'max_cost_ratio': 0.15, 'lcb_z': 1.0, 'analog_overlap': 4.0,
@@ -156,7 +156,7 @@ class Hakim:
     def judge(self, *, symbol: str, logical: str, broker: str, direction: str, strategy: str, cells: list, spread: float,
               slippage: float, events: list, now: datetime, live: dict | None = None) -> dict:
         cfg = config_of(self.settings.config)
-        witnesses, notes = [], []
+        witnesses = []
         if not cells:
             return {'action': 'skip', 'reason': 'zaman maşınının variantları yoxdur', 'witnesses': witnesses}
         news = self.news_state(symbol, logical, events, now)

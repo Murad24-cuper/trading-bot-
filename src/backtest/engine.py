@@ -7,10 +7,10 @@ from types import SimpleNamespace
 import math
 import pandas as pd
 from ..risk import calc_volume,check_trade_allowed
-from ..market_data import price_distance_to_money
 from ..scanner import expected_value_score
 from ..strategies import load_strategies
 from .. import indicators as ind
+from ..symbol_spec import tick_size as spec_tick_size,tick_value as spec_tick_value
 from ..trade_rules import (adverse_exit_score, continuation_metrics, may_extend,
                            strategy_mtf_allowed, weekend_mode_active, scale_out_volume, should_exit_early,
                            stop_protects_profit, stop_target_from_atr, spread_within_median,
@@ -77,7 +77,6 @@ class Backtester:
         last_signal_bar: dict = {}; daily_pnl: dict = {}; weekly_pnl: dict = {}
         symbol_trade_counts: dict = {}; symbol_last_close: dict = {}; closed_outcomes=defaultdict(list); adaptive_until: dict = {}
         commission=float(self.settings.config['backtest']['commission_per_lot_per_side']); slippage=float(self.settings.config['backtest']['slippage_points'])
-        account_currency='USD'
         def floating_total(): return sum(float(p.get('profit',0)) for p in positions.values())
         def close_position(symbol,pos,when,price,reason,spread_price,partial=False):
             nonlocal balance
@@ -85,8 +84,7 @@ class Backtester:
             exit_slip=slippage*self._point(symbol,spec)
             if pos['direction']=='buy': exit_price=price-exit_slip; sign=1
             else: exit_price=price+spread_price+exit_slip; sign=-1
-            tick_size=float(spec.get('trade_tick_size',spec.get('tick_size',0)) or 0)
-            tick_value=float(spec.get('trade_tick_value',spec.get('tick_value',spec.get('trade_tick_value_loss',0))) or 0)
+            tick_size=spec_tick_size(spec); tick_value=spec_tick_value(spec,'plain')
             factor=tick_value/tick_size if tick_size>0 and tick_value>0 else 1.0
             gross=(exit_price-pos['entry_price'])*sign*pos['volume']*factor
             exit_commission=commission*pos['volume']; balance+=gross-exit_commission
@@ -121,13 +119,11 @@ class Backtester:
                     risk_pct=min(self.settings.risk.risk_per_trade_pct,float(weekend_cfg.get('risk_per_trade_pct',self.settings.risk.risk_per_trade_pct))) if weekend else self.settings.risk.risk_per_trade_pct
                     volume,why=calc_volume(balance+floating_total(),risk_pct,entry,signal.sl_price,spec)
                     if volume<=0: continue
-                    tick_value_loss=float(spec.get('trade_tick_value_loss',spec.get('trade_tick_value',spec.get('tick_value',0))))
-                    tick_value_profit=float(spec.get('trade_tick_value_profit',spec.get('trade_tick_value',tick_value_loss)))
-                    tick_size=float(spec.get('trade_tick_size',spec.get('tick_size',0)))
+                    tick_value_loss=spec_tick_value(spec,'loss'); tick_value_profit=spec_tick_value(spec,'profit') or tick_value_loss; tick_size=spec_tick_size(spec)
                     if tick_value_loss<=0 or tick_value_profit<=0 or tick_size<=0: continue
                     target_money=abs(signal.tp_price-entry)/tick_size*tick_value_profit*volume
                     risk_money=abs(entry-signal.sl_price)/tick_size*tick_value_loss*volume
-                    spread_cost=spread_price/tick_size*float(spec.get('trade_tick_value',tick_value_loss))*volume
+                    spread_cost=spread_price/tick_size*(spec_tick_value(spec,'plain') or tick_value_loss)*volume
                     cost_est={'cost':spread_cost+2*commission*volume,'commission_known':True}
                     open_dicts=[{**p,'profit':p.get('profit',0)} for p in positions.values()]
                     margin=float(spec.get('margin_per_lot',0))*volume
@@ -142,7 +138,7 @@ class Backtester:
                     allowed,_=check_trade_allowed(adjusted,account,open_dicts,daily_pnl.get(now.date(),0),weekly_pnl.get((now-isoweekday_delta(now)).date(),0),gate_settings,cost_est,queued['group'],now,margin,volume,spec,cooldown_active,trades_today)
                     if not allowed or target_money<=0 or expected_value_score(signal.confidence,target_money,risk_money,cost_est['cost'])<=0: continue
                     entry_commission=commission*volume; balance-=entry_commission
-                    cost_tick_value=float(spec.get('trade_tick_value',tick_value_loss))
+                    cost_tick_value=(spec_tick_value(spec,'plain') or tick_value_loss)
                     positions[symbol]={'entry_price':entry,'entry_base':entry_base,'open_time':open_time,'direction':signal.direction,'volume':volume,'initial_volume':volume,'initial_risk':abs(entry-signal.sl_price),'peak_favorable_r':0.0,'scale_out_done':False,'sl':signal.sl_price,'tp':signal.tp_price,'timeframe':signal.timeframe,'strategy':signal.strategy_name,'asset_group':queued['group'],'entry_commission':entry_commission,'spread_cost':spread_cost,'slippage_cost':slippage*point/tick_size*cost_tick_value*volume,'margin':margin,'profit':0.0,'realized_partial_net':0.0,'extension_until':None,'extended_minutes':0}
                     symbol_trade_counts[(symbol,now.date())]=trades_today+1
                 # Intrabar exits use bid OHLC and ask OHLC. If stop and target both hit, stop wins.
@@ -176,7 +172,7 @@ class Backtester:
                                 remain=pos['volume']-partial; fraction=remain/pos['volume']; pos['volume']=remain; pos['entry_commission']*=fraction; pos['spread_cost']*=fraction; pos['slippage_cost']*=fraction; pos['scale_out_done']=True
                         estimated_cost=0.0
                         if pos is not None and pos['scale_out_done']:
-                            tick_value=float(spec.get('trade_tick_value',spec.get('tick_value',spec.get('trade_tick_value_loss',0))) or 0); tick_size=float(spec.get('trade_tick_size',spec.get('tick_size',0)) or 0)
+                            tick_value=spec_tick_value(spec,'plain'); tick_size=spec_tick_size(spec)
                             factor=tick_value/tick_size if tick_size>0 and tick_value>0 else 0
                             estimated_cost=pos['spread_cost']+pos['entry_commission']+2*commission*pos['volume']+pos['slippage_cost']
                             be_distance=(estimated_cost*float(risk['breakeven_cost_multiplier'])/(factor*pos['volume'])) if factor>0 and pos['volume']>0 else 0
@@ -211,7 +207,7 @@ class Backtester:
                                 else:
                                     known={name:frame.loc[frame.index<=open_time] for name,frame in data[symbol].items()}
                                     aligned,rising,score=continuation_metrics(known,pos['direction'],int(self.settings.config['scanner'].get('mtf_ema_fast',5)),int(self.settings.config['scanner'].get('mtf_ema_slow',13)),int(risk.get('early_exit_roc_period',5)))
-                                    factor=float(spec.get('trade_tick_value',spec.get('tick_value',0)) or 0)/float(spec.get('trade_tick_size',spec.get('tick_size',1)) or 1)
+                                    factor=spec_tick_value(spec,'plain')/(spec_tick_size(spec) or 1)
                                     be_cost=estimated_cost*float(risk['breakeven_cost_multiplier'])/(factor*pos['volume']) if factor>0 and pos['volume']>0 else 0
                                     protected=stop_protects_profit(pos['direction'],pos['sl'],pos['entry_price'],be_cost)
                                     can_extend=may_extend(close>pos['entry_price'] if is_buy else close<pos['entry_price'],pos['scale_out_done'],protected,aligned,rising,score,float(self.settings.config['scanner'].get('extend_min_score',.7)),age,max_extended)
@@ -300,7 +296,7 @@ class Backtester:
                 close,spread=last_prices[symbol]; spec=self.specs.get(symbol,{})
                 mark=close if pos['direction']=='buy' else close+spread
                 sign=1 if pos['direction']=='buy' else -1
-                value=float(spec.get('trade_tick_value',spec.get('tick_value',spec.get('trade_tick_value_loss',0))))/float(spec.get('trade_tick_size',spec.get('tick_size',0)) or 1)
+                value=spec_tick_value(spec,'plain')/(spec_tick_size(spec) or 1)
                 pos['profit']=(mark-pos['entry_price'])*sign*pos['volume']*value
             curve.append({'time':open_time.isoformat(),'balance':balance,'equity':balance+floating_total(),'open_positions':len(positions)})
         # Force-close residual positions at the final observed quote so summaries are realized.

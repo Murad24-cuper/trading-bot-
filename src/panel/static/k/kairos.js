@@ -23,6 +23,7 @@ const quant = (arr, q) => { if (!arr.length) return null; const s = [...arr].sor
 const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : null);
 
 const ICONS = {
+  office: 'M4 21V7l8-4 8 4v14M9 21v-4h6v4M8 10h.01M12 10h.01M16 10h.01M8 14h.01M12 14h.01M16 14h.01',
   home: 'M3 11l9-8 9 8M5 10v10h14V10', flow: 'M3 6h6c4 0 4 12 8 12h4M3 18h6c2 0 3-3 4-6M17 6h4', clock: 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
   pos: 'M4 19V9M10 19V5M16 19v-7M22 19H2', opp: 'M12 3l2.6 5.6L20 9.4l-4 4.1 1 5.7-5-2.7-5 2.7 1-5.7-4-4.1 5.4-.8z', book: 'M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 19V5',
   strat: 'M4 6h16M4 12h10M4 18h6', cog: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0-1.2-2.9H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 2.9-1.2V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9h.1a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
@@ -35,6 +36,7 @@ const PAGES = [
   { key: 'icmal', name: 'İcmal', icon: 'home', every: 5000, fn: pageOverview, tab: true },
   { key: 'canli', name: 'Canlı', icon: 'pulse', every: 10000, fn: pageLive, tab: true },
   { key: 'axin', name: 'Axın', icon: 'flow', every: 15000, fn: pageFlow, tab: true },
+  { key: 'ofis', name: 'Ofis', icon: 'office', every: 5000, fn: pageOffice },
   { key: 'zaman', name: 'Zaman maşını', short: 'Zaman', icon: 'clock', every: 30000, fn: pageTime },
   { key: 'hakim', name: 'Hakim', icon: 'shield', every: 20000, fn: pageHakim },
   { key: 'movqeler', name: 'Mövqelər', icon: 'pos', every: 4000, fn: pagePositions, tab: true },
@@ -48,7 +50,7 @@ const STAGE_SHORT = ['Bazar', 'Filtr', 'Strategiya', 'Yoxlama', 'Zaman maşını
 const state = {
   page: 'icmal', timer: null, sig: '', strip: null, period: '1A', flowMin: 120, tmDays: 7, tmSym: null, tmSide: 'buy', plans: {},
   jDays: 30, jMore: 40, setTab: null, draft: {}, opp: { symbol: null, side: 'buy', scale: 'Normal', risk: 1, managed: true, sl: '', tp: '', signal: null, sim: null, check: null, busy: false },
-  moreOpen: false,
+  moreOpen: false, officeSel: 'muhafizeci',
 };
 
 // ------------------------------------------------------------------ api, toast, modal, commands
@@ -1037,6 +1039,8 @@ document.addEventListener('click', async (e) => {
   if (d.nav && $('#sheet')) $('#sheet').hidden = true;
   if (d.period) { state.period = d.period; state.sig = ''; refresh(); return; }
   if (d.flowmin) { state.flowMin = Number(d.flowmin); state.sig = ''; refresh(); return; }
+  if (d.agent) { state.officeSel = d.agent; state.sig = ''; refresh(); return; }
+  if (d.ofact) { const on = t.getAttribute('aria-checked') !== 'true'; if (await ask(on ? 'Müdaxilə açılsın?' : 'Müdaxilə bağlansın?', on ? 'Agent özü hərəkət edəcək (yalnız DEMO, sabit limitlər daxilində). Hər müdaxilə Telegram-a gəlir.' : 'Agent yalnız məsləhət verəcək, mövqelərə toxunmayacaq.', on ? 'Aç' : 'Bağla', !on)) { try { await api('/api/office/act', { body: { agent: d.ofact, on } }); toast(on ? 'Müdaxilə açıldı' : 'Müdaxilə bağlandı'); state.sig = ''; refresh(); } catch (err) { toast(err.message, true); } } return; }
   if (d.hakimh) { state.hakimHours = Number(d.hakimh); state.sig = ''; refresh(); return; }
   if (d.tmdays) { state.tmDays = Number(d.tmdays); state.sig = ''; refresh(); return; }
   if (d.tmsym) { state.tmSym = d.tmsym; state.sig = ''; refresh(); return; }
@@ -1092,6 +1096,96 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && $(
 window.addEventListener('hashchange', route);
 
 // keep the settings field list for the change handlers
+
+// ------------------------------------------------------------------ Ofis: the office of agents (src/office)
+const OFFICE = [ // id, place in the room, shirt colour
+  ['direktor', 1015, 52, '#131915'], ['analitik', 110, 250, '#7FA61A'], ['xeber', 320, 250, '#F0AE2E'], ['tarixci', 110, 470, '#8A6FD1'],
+  ['treyder', 610, 410, '#3E7BFA'], ['hakim', 850, 410, '#2A332D'], ['muhafizeci', 1080, 250, '#2F6BE8'], ['risk', 1160, 590, '#C23E19'],
+  ['texnik', 230, 650, '#626C65'], ['muhasib', 470, 650, '#4D7300'], ['tedqiqatci', 710, 650, '#98A099'],
+];
+const OFFICE_NAMES = { direktor: 'Direktor', analitik: 'Bazar analitiki', xeber: 'Xəbər müxbiri', tarixci: 'Tarixçi', treyder: 'Treyder', hakim: 'Hakim',
+  muhafizeci: 'Mühafizəçi', risk: 'Risk meneceri', texnik: 'Texnik', muhasib: 'Mühasib', tedqiqatci: 'Tədqiqatçı' };
+const OFFICE_SKIN = ['#F1D3B5', '#E3B895', '#C99A74', '#F5DCC4'];
+const OF_LAMP = { working: '#4D7300', act: '#3E7BFA', alert: '#F0AE2E', idle: '#98A099', error: '#C23E19', off: '#C9CEC3' };
+const OF_WORD = { working: 'işləyir', act: 'müdaxilə edir', alert: 'diqqət', idle: 'gözləyir', error: 'xəta', off: 'işə düşməyib' };
+const OF_VERDICT = { right: ['düz', 'up'], wrong: ['səhv', 'down'], mistake: ['səhv', 'down'], neutral: ['fərqsiz', 'muted'], unknown: ['bilinmir', 'muted'], noted: ['qeyd', 'muted'] };
+async function pageOffice() {
+  const d = await api('/api/office?decisions=200');
+  const agents = Object.fromEntries((d.agents || []).map((a) => [a.name, a]));
+  const now = Date.now();
+  const fresh = (a) => a && (now - (when(a.updated_at) || 0)) < 10 * 60 * 1000;
+  const lastAct = {};
+  (d.decisions || []).forEach((x) => { if (x.acted && ['muhafizeci', 'texnik'].includes(x.agent) && !lastAct[x.agent]) lastAct[x.agent] = x; });
+  const status = (id) => {
+    const a = agents[id];
+    if (!a || !fresh(a)) return 'off';
+    if (lastAct[id] && now - (when(lastAct[id].time) || 0) < 10 * 60 * 1000) return 'act';
+    return OF_LAMP[a.status] ? a.status : 'working';
+  };
+  const sel = state.officeSel; const selA = agents[sel] || {}; const st = (d.stats || {})[sel] || {};
+  const room = OFFICE.map(([id, x, y, shirt], i) => {
+    const s = status(id), a = agents[id] || {};
+    const scr = s === 'act' ? '#7FB0FF' : s === 'alert' ? '#F0AE2E' : s === 'error' ? '#F26A43' : s === 'off' || s === 'idle' ? '#626C65' : '#C6F432';
+    const say = a.say || (s === 'off' ? 'Bot yenidən başladılanda işə düşəcəm' : '…');
+    return `<button type="button" class="ofagent ${s === 'act' ? 'act' : ''} ${s === 'off' || s === 'idle' ? 'idle' : ''} ${id === sel ? 'sel' : ''}" data-agent="${id}" style="left:${x}px;top:${y}px" aria-label="${esc(OFFICE_NAMES[id])}: ${esc(OF_WORD[s])}">
+      <span class="bub" style="animation-delay:${(i * 0.37).toFixed(2)}s">${esc(say)}</span>
+      <span class="head" style="background:${OFFICE_SKIN[i % 4]}"></span><span class="body" style="background:${shirt}"></span>
+      <span class="mon" style="--scr:${scr}"><i></i><i></i><i></i></span><span class="desk"></span>
+      <span class="tag"><i style="background:${OF_LAMP[s]}"></i>${esc(OFFICE_NAMES[id])}</span></button>`;
+  }).join('');
+  const live = (d.agents || []).some(fresh);
+  const feed = (d.decisions || []).slice(0, 4).map((x) => `<div class="row"><b>${esc(OFFICE_NAMES[x.agent] || x.agent)}</b> · ${esc(x.subject)}: ${esc(x.reason)}</div>`).join('')
+    || '<div class="row" style="color:#98A099">Hələ qeyd yoxdur</div>';
+  const papers = live ? [['ofp1', 3.6, 0], ['ofp6', 4.4, 1.2], ['ofp2', 2.8, .8], ['ofp3', 3.2, 1.6], ['ofp4', 3, 2.2], ['ofp5', 5.2, .4]]
+    .map(([k, t, dl]) => `<i class="ofpaper" style="animation:${k} ${t}s linear ${dl}s infinite"></i>`).join('') : '';
+  const texnik = agents.texnik;
+  const mine = (d.decisions || []).filter((x) => x.agent === sel).slice(0, 8);
+  const learn = (d.param_history || []).filter((h) => h.agent === sel).slice(0, 6);
+  const params = (d.params || []).filter((p) => p.agent === sel);
+  const canSwitch = sel in (d.act || {}); const on = !!(d.act || {})[sel];
+  const k = d.kpi || {}; const today = d.today || {};
+  const html = `<div class="pagehead"><div><div class="eyebrow">Canlı ofis</div><h1>Kim indi nə edir</h1></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><span class="chip">Açıq mövqe <b class="mono">${isNum(k.open) ? k.open : '–'}</b></span>
+      <span class="chip">Bu gün <b class="mono ${cls(k.today_pnl)}">${money(k.today_pnl, true)}</b></span>
+      <span class="chip" style="background:#E3ECFF;color:#1F4FC0"><b>${today.acted || 0} müdaxilə · ${today.mistakes || 0} səhv</b></span>
+      ${d.enabled === false ? '<span class="chip warn"><b>Ofis söndürülüb (config: office.enabled)</b></span>' : ''}</div></div>
+    ${live ? '' : '<div class="card flat" style="margin-bottom:14px"><b>Agentlər hələ işə düşməyib.</b> <span class="muted">Ayarlar → Sağlamlıq → “Botu yenidən başlat”. Agentlər botun içində işləyir və bot yeni kodu yalnız yenidən başlayanda yükləyir.</span></div>'}
+    <div class="ofwrap"><section class="ofroom" aria-label="Ofis otağı"><div class="wall"></div><div class="floor"></div><div class="window"></div>
+      <div class="board"><div class="h"><span>Ortaq lövhə</span><span class="mono" style="color:#98A099">${esc(hm(new Date()))}</span></div>${feed}</div>
+      <div class="cabin"></div><div class="door"><span style="left:0;right:0;top:-24px;text-align:center">Çıxış · bazar</span></div>
+      <div class="rack ${texnik && texnik.status === 'alert' ? 'down' : ''}" title="MT5"><i style="top:14px"></i><i style="top:34px;animation-delay:.4s"></i><i style="top:54px;animation-delay:.8s"></i></div>
+      ${papers}${room}</section></div>
+    <div class="oflegend" style="margin:10px 4px 16px">${['working', 'act', 'alert', 'idle', 'off'].map((s) => `<span><i style="background:${OF_LAMP[s]}"></i>${OF_WORD[s]}</span>`).join('')}<span class="muted">· ağ kağızlar masalar arası ötürülən məlumatdır</span></div>
+    <div class="grid" style="display:flex;gap:16px;flex-wrap:wrap;align-items:stretch">
+      <div class="card" style="flex:1 1 440px;display:flex;flex-direction:column;gap:12px">
+        <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span style="width:44px;height:44px;border-radius:50%;background:${(OFFICE.find((o) => o[0] === sel) || [])[3] || '#ccc'}"></span>
+          <div style="flex:1;min-width:180px"><h2>${esc(OFFICE_NAMES[sel])}</h2><div class="muted" style="font-size:12.5px">${esc(selA.role || '')}</div></div>
+          <span class="chip">${st.n || 0} qərar</span><span class="chip ok">${st.rights || 0} düz</span><span class="chip ${st.mistakes ? 'bad' : ''}">${st.mistakes || 0} səhv</span></div>
+        <div style="font-size:13px;padding:10px 12px;border-radius:12px;background:var(--card2)">${esc(selA.say || 'Hələ danışmayıb')}</div>
+        <div class="eyebrow">Son qərarlar</div>
+        ${mine.length ? mine.map((x) => { const v = OF_VERDICT[x.verdict] || (x.acted && ['muhafizeci', 'texnik'].includes(x.agent) ? ['icra', 'up'] : ['gözləyir', 'muted']);
+          return `<div style="display:flex;gap:10px;padding:7px 0;border-top:1px solid var(--line);font-size:12.5px"><span class="mono faint">${esc(dayHm(x.time))}</span><span style="flex:1">${esc(x.subject)} · ${esc(x.reason)}${x.mistake ? `<div class="down" style="font-size:11.5px">${esc(x.mistake)}</div>` : ''}</span><b class="${v[1]}" style="font-size:11px">${v[0]}</b></div>`; }).join('')
+          : '<div class="empty">Hələ qərar yoxdur</div>'}
+      </div>
+      <div class="card" style="flex:1 1 300px;display:flex;flex-direction:column;gap:10px">
+        <div class="eyebrow">Öyrəndiyi ayarlar</div>
+        ${params.length ? params.map((p) => `<div style="display:flex;justify-content:space-between;gap:8px;font-size:12.5px"><span>${esc(p.key)}</span><span class="mono">${num(p.value, 2)} <span class="faint">(${num(p.low, 2)}–${num(p.high, 2)})</span></span></div>`).join('') : '<div class="muted" style="font-size:12.5px">Öyrənilən ayarı yoxdur</div>'}
+        <div class="eyebrow" style="margin-top:6px">Ağıllanma tarixçəsi</div>
+        ${learn.length ? learn.map((h) => `<div style="padding:8px 10px;border-radius:10px;background:var(--lime-soft);font-size:12.5px"><div style="display:flex;justify-content:space-between"><span>${esc(h.key)}</span><span class="mono">${h.old == null ? '–' : num(h.old, 2)} → ${num(h.new, 2)}</span></div><div class="muted" style="font-size:11.5px">${esc(dayHm(h.time))} · ${esc(h.reason || '')}</div></div>`).join('') : '<div class="muted" style="font-size:12.5px">Hələ dəyişiklik yoxdur</div>'}
+        <div style="margin-top:auto;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;border:1px solid var(--line2);font-size:13px">
+          <span>Müdaxilə edə bilər${canSwitch ? '' : '<div class="muted" style="font-size:11.5px">Bu agent yalnız məsləhət verir</div>'}</span>
+          <button type="button" class="ofswitch" role="switch" aria-checked="${on}" aria-label="${esc(OFFICE_NAMES[sel])}: müdaxilə" data-ofact="${sel}" ${canSwitch ? '' : 'disabled'}></button></div>
+        <div class="muted" style="font-size:11.5px">Qırmızı xətt: risk 1%, gündəlik və həftəlik limitlər, REAL hesab heç bir agentin əlində deyil.</div>
+      </div></div>`;
+  const changed = paint(html, JSON.stringify([d.agents, (d.decisions || []).slice(0, 8).map((x) => [x.id, x.verdict]), d.param_history, d.act, d.kpi, d.today, sel]));
+  if (changed) fitOffice();
+}
+function fitOffice() {
+  /* the room is drawn at 1376×810 and zoomed to the screen width (clicks stay exact with CSS zoom) */
+  const wrap = $('.ofwrap'), room = $('.ofroom'); if (!wrap || !room) return;
+  room.style.zoom = String(Math.min(1, wrap.clientWidth / 1376));
+}
+window.addEventListener('resize', () => { if (state.page === 'ofis') fitOffice(); });
 const _pageSettings = pageSettings;
 pageSettings = async function () { const d = await tryApi('/api/settings'); if (d) state.fields = d.fields; return _pageSettings(); };
 PAGES.find((p) => p.key === 'ayarlar').fn = () => pageSettings();

@@ -99,7 +99,8 @@ def cost_in_r(trade: dict, mt5) -> float:
         info = mt5.symbol_info(str(trade['symbol']))
         spread = float(getattr(info, 'spread', 0) or 0) * float(getattr(info, 'point', 0) or 0)
         cost = spread / risk
-        tick_value = float(getattr(info, 'trade_tick_value', 0) or 0); tick_size = float(getattr(info, 'trade_tick_size', 0) or 0)
+        from .symbol_spec import tick_size as spec_tick_size, tick_value as spec_tick_value
+        tick_value = spec_tick_value(info, 'plain'); tick_size = spec_tick_size(info)
         risk_money = float(trade.get('volume') or 0) * risk / tick_size * tick_value if tick_value > 0 and tick_size > 0 else 0
         if risk_money > 0: cost += abs(float(trade.get('commission') or 0)) / risk_money
         return round(min(cost, 1.0), 4)

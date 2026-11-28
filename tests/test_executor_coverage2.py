@@ -3,9 +3,8 @@ enforce_news_positions, requote paths, remediate_missing_sl and open_trade volum
 from pathlib import Path
 from types import SimpleNamespace
 from datetime import datetime, timezone, timedelta
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 import pytest
-import numpy as np
 import pandas as pd
 
 from src.executor import Executor

@@ -1,7 +1,5 @@
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
 from src.executor import Executor
-from src.bot import TradingBot
 
 class FakeDB:
     def __init__(self):

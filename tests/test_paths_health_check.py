@@ -1,5 +1,4 @@
 from datetime import datetime,timezone
-from pathlib import Path
 import yaml
 from src.paths import project_paths
 from src.db import Database

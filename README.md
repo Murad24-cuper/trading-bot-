@@ -88,20 +88,11 @@ The scanner ranks signals and prints the risk-manager decision; it never submits
 
 ## Part 3: live loop and dashboard
 
-Install the latest dependencies with `python -m pip install -r requirements.txt`. Start the bot and dashboard in separate terminals:
-
-```powershell
-.\start_bot.bat
-.\start_dashboard.bat
-```
-
-The dashboard binds to `127.0.0.1:8501` and reads bot state only from SQLite; it does not open an MT5 connection. `DASHBOARD_PASSWORD` is optional. Set it in `.env` or the Windows environment used to launch the dashboard to require a password. Keep the service on localhost or behind a separately secured tunnel.
-
-The dashboard has **Əsas**, **Hesabat**, **Hazırlıq** and **Ətraflı** tabs. Reports show today, the last seven days and all recorded trades split by strategy, asset group and close reason. The readiness checklist uses the last seven days. Its small-account simulation uses the broker specifications cached under `history.data_dir`; without those cached specifications it reports signals whose size could not be checked. New trades store their estimated spread cost and reports add it to broker-recorded commissions. Older trades pre-dating that field can show commissions only.
+The bot and the web panel run on the Linux server in Docker (`deploy/linux`): `tradingbot-mt5` (Wine, MT5 and the bot), `tradingbot-dashboard` (the Kairos panel, FastAPI on port 8000, `src/panel`) and `tradingbot-caddy` (HTTPS in front of the panel). The panel reads bot state from SQLite and the files under `data/`; it never opens an MT5 connection. It has its own login (`/api/setup` once, from the server itself). `python scripts/dashboard_health_check.py` checks that it answers (`PANEL_URL`, default `http://127.0.0.1:8000`).
 
 `live.mode: shadow` records decisions without sending orders. `live.mode: trade` submits DEMO trades that pass every risk gate. The checked-in configuration selects `trade` and lists all four strategies; change it to `shadow` when you want observation only. Real trading also requires `account.mode: real` and `ALLOW_REAL=true` in `.env`; `ALLOW_REAL=false` refuses it. Keep `.env` private and never commit it.
 
-Open the dashboard at **http://127.0.0.1:8501**. Start launches a detached supervisor, which starts the `.venv` bot and restarts unexpected exits after 10, 30, then 60 seconds. It stops after five restarts in a rolling hour and records a CRITICAL event. Stop bot exits after the current management step and leaves open positions protected by broker SL/TP; the supervisor sees the stop marker and does not restart it. Close all & stop needs the confirmation checkbox and also stops the supervisor. Commands expire after `live.command_ttl_seconds` (60 seconds by default), and duplicate pending commands are rejected. The dashboard shows bot, supervisor, heartbeat and MT5 state plus today's restart count.
+In the panel, Ayarlar → Sağlamlıq → “Botu yenidən başlat” restarts the bot with new code. Start launches a detached supervisor, which starts the `.venv` bot and restarts unexpected exits after 10, 30, then 60 seconds. It stops after five restarts in a rolling hour and records a CRITICAL event. Stop bot exits after the current management step and leaves open positions protected by broker SL/TP; the supervisor sees the stop marker and does not restart it. Close all & stop needs the confirmation checkbox and also stops the supervisor. Commands expire after `live.command_ttl_seconds` (60 seconds by default), and duplicate pending commands are rejected. The dashboard shows bot, supervisor, heartbeat and MT5 state plus today's restart count.
 
 The bot uses `data/bot.lock` to refuse a second instance. The supervisor PID is recorded separately in `data/supervisor.pid`. If a process was force-terminated, confirm it is no longer running before removing stale lock files. Repeated cycle errors at `live.max_cycle_errors` exit the child so the supervisor can restart it. Detached stdout/stderr are written to `logs/bot_stdout.log`; uncaught main/thread exceptions and faulthandler tracebacks go to `logs/crash.log`, while regular bot logs remain in `logs/bot.log`.
 
@@ -115,14 +106,14 @@ Bildirişləri qoşmaq üçün Telegram-da **@BotFather** hesabına `/newbot` g�
 
 Close reasons in the trades table are `tp`, `partial_tp`, `trail`, `momentum_lost`, `stagnant`, `sl`, `time`, `session_close`, `manual`, and `kill`. Each scale-out is separately recorded in `partial_closes` and shown in the dashboard.
 
-For a VPS, use Windows Task Scheduler to start `start_bot.bat` at system startup, with **Start in** set to this project directory and the same Windows account/environment that can access MT5 and the credentials. Create a separate startup task for `start_dashboard.bat` only if the local dashboard is needed. Keep the dashboard bound to localhost; do not expose its port directly to the internet.
+For a VPS, use Windows Task Scheduler to start `start_bot.bat` at system startup, with **Start in** set to this project directory and the same Windows account/environment that can access MT5 and the credentials.
 
 ### Serverə köçürmə
 
 1. Serverə kodu Git ilə köçürün; `.env` faylını Git-dən kənar təhlükəsiz üsulla ayrıca yerləşdirin. Heç vaxt `.env`-i repoya əlavə etməyin.
 2. DEMO üçün Windows server/VPS istifadə edin, çünki rəsmi MT5 Python paketi yerli Windows terminalı ilə işləyir. MT5 terminalını quraşdırın, DEMO hesabına daxil olun və alqoritmik ticarətə icazə verin.
 3. Python 3.11+, `pip install -r requirements.txt`, sonra `.env.example` əsasında `.env` yaradın. `ALLOW_REAL=false` saxlayın.
-4. Serverdə layihə qovluğunda `start_bot.bat` başladın. Panel lazımdırsa ayrıca `start_dashboard.bat` başladın. `python scripts/health_check.py` ilə son heartbeat və vəziyyəti yoxlayın.
-5. Panelə SSH tuneli ilə təhlükəsiz qoşulun: öz kompüterinizdə `ssh -L 8501:127.0.0.1:8501 WINDOWS_USER@SERVER` işlədin, sonra brauzerdə `http://127.0.0.1:8501` açın. Dashboard portunu internetə açmayın.
+4. Serverdə layihə qovluğunda `start_bot.bat` başladın. Panel `tradingbot-dashboard` konteynerində işləyir. `python scripts/health_check.py` ilə son heartbeat və vəziyyəti yoxlayın.
+5. Panel Caddy vasitəsilə HTTPS ilə açılır; port 8000-i birbaşa internetə açmayın.
 
 `python scripts/health_check.py` serverdəki son qeyd olunmuş MT5 vəziyyətini SQLite-dan oxuyur; MT5-ə yeni bağlantı açmır.

@@ -1,5 +1,5 @@
 import pytest
-from src.config import validate_risk_ceilings, LOCKED_RISK_CEILINGS
+from src.config import validate_risk_ceilings
 
 def base_valid_config():
     return {

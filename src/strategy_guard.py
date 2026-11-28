@@ -144,4 +144,6 @@ class StrategyGuard:
         row = self._cache.get((strategy, symbol))
         if not row: return True, 1.0, ''
         if row.get('state') == 'paused': return False, 0.0, f"strategiya keşikçisi: {row.get('reason') or 'dayandırılıb'}"
-        return True, float(row.get('weight') or 1.0), ''
+        cfg = settings_of(self.config)    # a stored weight from before a lower cap must not size above it
+        cap = max(float(cfg['max_weight_demo']), float(cfg['max_weight_real']))
+        return True, min(cap, float(row.get('weight') or 1.0)), ''

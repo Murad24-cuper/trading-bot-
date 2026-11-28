@@ -16,7 +16,6 @@ from datetime import datetime
 from pathlib import Path
 import json
 
-import numpy as np
 
 from .research import time_machine as tm
 

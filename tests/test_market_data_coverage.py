@@ -1,9 +1,7 @@
-from datetime import datetime, timezone, timedelta
 from unittest.mock import MagicMock
 from collections import namedtuple
 import pytest
 import numpy as np
-import pandas as pd
 from src.market_data import (
     get_account_state,
     get_candles,

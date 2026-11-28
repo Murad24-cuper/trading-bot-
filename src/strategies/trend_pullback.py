@@ -20,7 +20,7 @@ class TrendPullbackStrategy(Strategy):
         atr=ind.atr(m5).iloc[-1]; entry=float(m5.close.iloc[-1]); line=ind.ema(m5.close,fast); prev_line=line.iloc[-2]
         if not finite(mfast,mslow,ma,mslope,hfast,hslow,ha,hslope,atr,entry,prev_line): return self._skip('indicator_values_not_ready')
         tolerance=float(self.params.get('pullback_atr',.45))*atr; stop_mult=float(self.params.get('stop_atr',1.5)); rr=float(self.params.get('reward_risk',1.8))
-        pclose=float(m5.close.iloc[-2]); plow=float(m5.low.iloc[-2]); phigh=float(m5.high.iloc[-2]); rsi=ind.rsi(m5.close).iloc[-1]
+        plow=float(m5.low.iloc[-2]); phigh=float(m5.high.iloc[-2]); rsi=ind.rsi(m5.close).iloc[-1]
         slope_min=float(self.params.get('slope_atr_min',.05))
         uptrend=(mfast>mslow and mslope>=slope_min) or (hfast>hslow and hslope>=slope_min)
         downtrend=(mfast<mslow and mslope<=-slope_min) or (hfast<hslow and hslope<=-slope_min)

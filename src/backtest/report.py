@@ -1,6 +1,6 @@
 """Backtest statistics, validation warnings and report artifact generation."""
 from __future__ import annotations
-from datetime import datetime,timezone,timedelta
+from datetime import datetime,timezone
 from itertools import product
 from pathlib import Path
 import pandas as pd

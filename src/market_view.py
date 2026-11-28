@@ -75,9 +75,8 @@ def build_market(mt5, names: dict, config: dict, db, now: datetime) -> dict:
                     sl, tp = stop_target_from_atr(price, side, atr, spread, float(risk.get('sl_move_mult', .8)), float(risk.get('tp_move_mult', 1.2)),
                                                   float(risk.get('move_horizon_minutes', 30)))
                     auto[side] = {'entry': price, 'sl': sl, 'tp': tp, 'stop_distance': abs(price - sl)}
-            spec = info._asdict() if hasattr(info, '_asdict') else {}
-            tick_value = float(spec.get('trade_tick_value_loss', spec.get('trade_tick_value', 0)) or 0)
-            tick_size = float(spec.get('trade_tick_size', 0) or 0)
+            from .symbol_spec import tick_size as spec_tick_size, tick_value as spec_tick_value
+            tick_value = spec_tick_value(info, 'loss'); tick_size = spec_tick_size(info)
             symbols.append({'symbol': logical, 'broker': name, 'bid': bid, 'ask': ask, 'spread': spread, 'digits': int(getattr(info, 'digits', 2) or 2),
                             'money_per_price_lot': (tick_value / tick_size) if tick_value and tick_size else None,
                             'volume_min': float(getattr(info, 'volume_min', 0.01) or 0.01), 'candles': candles, 'auto': auto,

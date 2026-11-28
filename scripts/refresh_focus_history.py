@@ -46,7 +46,6 @@ def main():
             if actual: weekend.append(actual)
             else: print(f'Unavailable broker symbol for weekend alias {logical}')
         if not focus: raise SystemExit('No focus symbols resolved from the connected MT5 terminal.')
-        timeframe_cfg=settings.config['history']
         if focus:
             download_history(client.mt5,focus,['M1','M5','M15','H1'],date_to=now,settings=settings)
         if weekend:

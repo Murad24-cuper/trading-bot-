@@ -1,6 +1,5 @@
 """Causal multi-timeframe checklist built from closed-bar feature snapshots."""
 from __future__ import annotations
-import math
 
 def evaluate(features: dict, direction: str, weights: dict | None=None,
              observations: dict | None=None, entry: float | None=None,
@@ -9,7 +8,7 @@ def evaluate(features: dict, direction: str, weights: dict | None=None,
     direction=direction.lower(); sign=1 if direction=='buy' else -1
     observations=observations or features.get('observations',{})
     weights=weights or {}
-    m15=features.get('M15') or {}; h1=features.get('H1') or {}; m5=features.get('M5') or {}; m1=features.get('M1') or {}
+    m15=features.get('M15') or {}; h1=features.get('H1') or {}; m5=features.get('M5') or {}
     trend_values=[float(row['ema_slope']) for row in (m15,h1) if row.get('ema_slope') is not None]
     trend=bool(trend_values) and all(sign*value>0 for value in trend_values)
     location_row=m15 or m5; support=location_row.get('support_distance_atr'); resistance=location_row.get('resistance_distance_atr')

@@ -2,7 +2,6 @@
 from __future__ import annotations
 import json
 import numpy as np
-import pandas as pd
 
 def _feature_values(payload):
     try: data=json.loads(payload) if isinstance(payload,str) else payload or {}

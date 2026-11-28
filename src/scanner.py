@@ -6,7 +6,7 @@ from datetime import datetime,timezone,timedelta
 from collections import Counter, defaultdict
 import math
 import json
-from . import market_data, parquet_compat
+from . import market_data
 from . import indicators as ind
 from .features import build_features
 from .risk import calc_volume
@@ -107,31 +107,8 @@ class MarketScanner:
         self.symbols=symbol_service or SymbolService(mt5,settings)
         self._cache={}; self._cursor=0; self._strategies=load_strategies(settings); self.last_universe_size=0; self._weekend_index_signature=None
         self._volatility_cache={}; self._spread_cache={}; self.last_scan_stats={}; self.last_strategy_diagnostics={}; self._news_events=[]; self._news_updated=None; self._news_source='not loaded'; self._news_age_hours=None; self._news_loaded_at=0.0; self._news_notice_at=0.0; self._news_logged_updated=None; self._news_events_logged_marker=None
-        self._brain_rows=self._load_brain_rows()
-        self._brain_pca=None
-        pca_path=(getattr(self.settings,'data_dir',self.settings.root/'data')/'brain'/'pca.json')
-        if pca_path.is_file():
-            try:
-                payload=json.loads(pca_path.read_text(encoding='utf-8'))
-                self._brain_pca={'mean':__import__('numpy').asarray(payload['mean'],dtype='float32'),'components':__import__('numpy').asarray(payload['components'],dtype='float32')}
-            except Exception as exc: self.db.log_event('WARNING','brain',f'PCA transform unavailable; reference memory disabled: {type(exc).__name__}')
-        self._brain_ood_guard=None
-        guard_path=(getattr(self.settings,'data_dir',self.settings.root/'data')/'brain'/'ood_guard.json')
-        if guard_path.is_file():
-            try:
-                guard=json.loads(guard_path.read_text(encoding='utf-8'))
-                float(guard['threshold']); self._brain_ood_guard=guard
-            except Exception as exc: self.db.log_event('WARNING','brain',f'OOD guard unavailable; brain cannot size live risk: {type(exc).__name__}')
-        self._brain_live_cache=(0.0,None)
-    def _brain_live(self):
-        """Live/shadow status of the brain, re-read at most once a minute."""
-        import time
-        checked,status=self._brain_live_cache
-        if status is None or time.monotonic()-checked>=60:
-            from .brain.live import live_status
-            status=live_status(self.settings.config.get('brain',{}),getattr(self.settings,'data_dir',self.settings.root/'data'))
-            self._brain_live_cache=(time.monotonic(),status)
-        return status
+        if (self.settings.config.get('brain',{}) or {}).get('enabled',False):
+            self.db.log_event('WARNING','brain','brain.enabled is on, but the brain is retired: it no longer scores, filters or sizes live trades')
     def _load_news_calendar(self,now):
         """Refresh the local terminal calendar cache at most once a minute."""
         import time
@@ -175,26 +152,6 @@ class MarketScanner:
             self._target_book=TargetBook(self.db,int(risk.get('target_learning_min_samples',30)))
         try: return self._target_book.level(symbol,now)
         except Exception: return None
-    def _load_brain_rows(self):
-        """Load optional historical memory; absence keeps the brain shadow-only."""
-        if not (self.settings.config.get('brain',{}) or {}).get('enabled',False): return {}   # retired: no memory in the live bot
-        data_dir=getattr(self.settings,'data_dir',None)
-        if data_dir is None:
-            from pathlib import Path
-            configured=Path(self.settings.config.get('paths',{}).get('data_dir','data'))
-            data_dir=configured if configured.is_absolute() else Path(self.settings.root)/configured
-        path=data_dir/'brain'/'reference.parquet'
-        if not path.exists(): return {}
-        try:
-            from .brain.store import read_rows
-            from .brain.memory import prepare_memory_arrays
-            frame,vectors=read_rows(path)
-            required={'time','symbol','asset_group','win','net_r'}
-            if not required.issubset(frame.columns): raise ValueError(f'missing {sorted(required-set(frame.columns))}')
-            return {str(group):prepare_memory_arrays(frame.iloc[positions],vectors[positions]) for group,positions in frame.groupby('asset_group').indices.items()}
-        except Exception as exc:
-            self.db.log_event('WARNING','brain',f'Brain reference memory unavailable; shadow score has no neighbours: {exc}')
-            return {}
     def _bars(self,symbol,timeframe,count):
         key=(symbol,timeframe); cached=self._cache.get(key)
         try:
@@ -297,7 +254,7 @@ class MarketScanner:
             if frame is None or len(frame)<3:
                 if symbol in open_symbols: movement.append((float('-inf'),symbol)); continue
                 move_rejections['recent movement unavailable']+=1; continue
-            price=float(frame.close.iloc[-1]); recent_range=float(frame.high.tail(m1_count).max()-frame.low.tail(m1_count).min())
+            price=float(frame.close.iloc[-1])
             atr=float(ind.atr(frame).iloc[-1]); spread_price=snapshots.get(symbol,{}).get('spread_price',0.0)
             if spread_price<=0 and 'spread' in frame:
                 point=snapshots.get(symbol,{}).get('point',0.0); spread_price=float(frame.spread.iloc[-1])*point
@@ -309,7 +266,6 @@ class MarketScanner:
             self._volatility_cache[symbol]={'atr':atr,'time':datetime.now(timezone.utc)}
             if symbol not in open_symbols and not spread_within_expected_move(spread_price,atr,horizon,max_ratio):
                 move_rejections['spread too high relative to recent volatility']+=1; continue
-            relative_range=recent_range/max(spread_price,snapshots.get(symbol,{}).get('point',0.0)*.01,1e-12)
             score=expected_move/max(spread_price,snapshots.get(symbol,{}).get('point',0.0),1e-12)
             movement.append((score,symbol))
         self._cursor=(start+visited)%max(1,len(universe))
@@ -394,27 +350,7 @@ class MarketScanner:
                 observations['news_context']={'minutes_to_next_event':minutes_to_event}
                 feature_snapshot['observations']=observations
                 feature_snapshot['news_context']=observations['news_context']
-                brain_cfg=self.settings.config.get('brain',{})
-                if brain_cfg.get('enabled',False):
-                    from .brain.checklist import evaluate as evaluate_brain_checklist
-                    from .brain.decide import decide as decide_brain
-                    brain_cfg=self.settings.config.get('brain',{})
-                    brain_checklist=evaluate_brain_checklist(features,signal.direction,brain_cfg.get('checklist',{}).get('weights',{}),observations,signal.entry_hint,signal.tp_price)
-                    from .brain.memory import query_memory,situation_vector
-                    brain_rows=self._brain_rows.get(group,[])
-                    query_context={**observations['signal_context'],'minutes_to_next_event':minutes_to_event}
-                    query_vector=situation_vector(candles,query_context,signal.direction)
-                    if self._brain_pca is not None:
-                        from .brain.memory import apply_pca
-                        query_vector=apply_pca(query_vector,self._brain_pca)[0]
-                    brain_memory=query_memory(query_vector,brain_rows,datetime.now(timezone.utc),symbol,int(brain_cfg.get('k_neighbors',300)),int(brain_cfg.get('query_exclude_same_symbol_days',1))) if brain_rows else {'count':0,'probability':None,'avg_win_r':0.0,'avg_loss_r':0.0,'cases':[],'mean_distance':None}
-                    from .brain.ood import distance_is_out_of_distribution
-                    brain_memory['out_of_distribution']=distance_is_out_of_distribution(brain_memory.get('nearest_distance'),self._brain_ood_guard)
-                    brain_live=self._brain_live()
-                    brain_mode='live' if brain_live['active'] else ('shadow' if brain_cfg.get('shadow',True) or not brain_cfg.get('enabled',False) else 'disabled')
-                    feature_snapshot['brain']={'checklist':brain_checklist,'memory':brain_memory,'decision':decide_brain(brain_checklist,brain_memory,brain_cfg),'suggested_risk_pct':0.0,'mode':brain_mode,'live_reasons':brain_live['reasons']}
-                else:
-                    feature_snapshot['brain']={'mode':'disabled'}
+                feature_snapshot['brain']={'mode':'disabled'}   # the retired brain no longer scores or sizes live trades
                 exploration_cfg=self.settings.config.get('demo_exploration',{})
                 demo_mode=getattr(account,'trade_mode',None)==getattr(self.mt5,'ACCOUNT_TRADE_MODE_DEMO',0)
                 exploration_enabled=bool(exploration_cfg.get('enabled',False) and demo_mode)
@@ -510,8 +446,8 @@ class MarketScanner:
                     since=now-timedelta(hours=float(cost_cfg.get('lookback_hours',24)))
                     cell=self.db.get_spread_cell(symbol,signal.timeframe,now.hour,since,now) if hasattr(self.db,'get_spread_cell') else {'samples':0,'median_spread_price':None}
                     from .costs import evaluate_live_cost_gate
-                    tick_size=float(spec.get('trade_tick_size') or spec.get('tick_size') or 0)
-                    tick_value=float(spec.get('trade_tick_value_loss') or spec.get('trade_tick_value') or spec.get('tick_value') or 0)
+                    from .symbol_spec import tick_size as spec_tick_size,tick_value as spec_tick_value
+                    tick_size=spec_tick_size(spec); tick_value=spec_tick_value(spec,'loss')
                     point_size=float(spec.get('point') or spec.get('point_size') or 0)
                     mapped,cost_gate_reason=evaluate_live_cost_gate(
                         samples=int(cell['samples']),min_samples=int(cost_cfg.get('min_samples_per_cell',5)),
@@ -535,37 +471,8 @@ class MarketScanner:
                         'slippage_cost':mapped.get('spread_slippage'),
                         'cost_stop_ratio':mapped.get('cost_stop_ratio')}
                 feature_snapshot['brain']['risk_money']=risk_money
-                brain_block_reason=''
-                if brain_cfg.get('enabled',False):
-                    from .brain.sizing import fractional_kelly_risk_pct
-                    feature_snapshot['brain']['decision']=decide_brain(brain_checklist,brain_memory,brain_cfg,float(cost.get('cost',0))/max(risk_money,1e-12))
-                    feature_snapshot['brain']['suggested_risk_pct']=fractional_kelly_risk_pct(float(brain_memory['probability']),float(brain_memory['avg_win_r']),float(brain_cfg.get('kelly_fraction',.25))) if brain_memory['probability'] is not None else 0.0
-                    if brain_live['active']:
-                        brain_decision=feature_snapshot['brain']['decision']
-                        if not brain_decision.get('accepted'):
-                            # Live brain may only block: it vetoes signals it rejects.
-                            brain_block_reason='brain filter: '+'; '.join(brain_decision.get('reasons') or ['rejected'])
-                        elif 'demo_risk' in self.settings.config:
-                            from .brain.live import dynamic_risk
-                            from .risk_profile import account_risk_profile
-                            profile=account_risk_profile(self.settings.config,bool(demo_mode))
-                            losses=self.db.consecutive_losses(self.settings.magic_number) if hasattr(self.db,'consecutive_losses') else 0
-                            sizing=dynamic_risk(brain_memory,brain_decision,float(brain_cfg.get('kelly_fraction',.25)),float(profile['brain_min_risk_pct']),float(profile['brain_max_risk_pct']),losses,int(brain_cfg.get('loss_streak_base_risk',3)))
-                            feature_snapshot['brain']['sizing']=sizing
-                            if sizing['active'] and abs(float(sizing['risk_pct'])-risk_pct)>1e-9:
-                                brain_volume,brain_volume_reason=calc_volume(account.equity,float(sizing['risk_pct']),signal.entry_hint,signal.sl_price,spec)
-                                if brain_volume>0:
-                                    risk_pct=float(sizing['risk_pct']); volume=brain_volume
-                                    cost=market_data.get_cost_estimate(self.mt5,symbol,volume)
-                                    risk_money=market_data.price_distance_to_money(self.mt5,symbol,abs(signal.entry_hint-signal.sl_price),volume)
-                                    reward_money=market_data.price_distance_to_money(self.mt5,symbol,abs(signal.tp_price-signal.entry_hint),volume)
-                                    feature_snapshot['brain']['risk_money']=risk_money
-                                else:
-                                    sizing.update({'active':False,'reason':f'brain risk volume unavailable: {brain_volume_reason}'})
-                            feature_snapshot['brain']['applied_risk_pct']=risk_pct
-                            self.db.log_event('INFO','brain',f"{symbol} {signal.direction}: risk {risk_pct:.3f}% ({sizing['reason']})")
                 score=expected_value_score(signal.confidence,reward_money,risk_money,cost['cost'])
-                reason=cost_gate_reason or brain_block_reason or ('expected value is non-positive' if score<=0 else ('below scanner.min_score' if score<float(cfg['min_score']) else ''))
+                reason=cost_gate_reason or ('expected value is non-positive' if score<=0 else ('below scanner.min_score' if score<float(cfg['min_score']) else ''))
                 candidate=Candidate(symbol,group,strategy.name,signal,signal.confidence,volume,risk_money,reward_money,cost,score,feature_snapshot,spec,reason)
                 candidate.signal_row_id=self._write_signal(signal,cost['cost'],reason,score,feature_snapshot); results.append(candidate)
         self.last_strategy_diagnostics={name:dict(counts) for name,counts in strategy_diagnostics.items()}

@@ -128,7 +128,6 @@ def backup_database(source,folder,keep_days=7,today=None):
 
     Returns the backup path, or None when today's backup already exists. Backups older
     than keep_days are removed."""
-    from datetime import date
     source=Path(source); folder=Path(folder); folder.mkdir(parents=True,exist_ok=True)
     day=(today or datetime.now(timezone.utc).date()).isoformat()
     target=folder/f'{source.stem}-{day}.db'
@@ -154,7 +153,7 @@ def _prune_legacy_backups(folder,stem,kept,today,keep_days):
     """Earlier versions wrote the same daily copy three times (bot_YYYYMMDD.db, bot_YYYY-MM-DD.db and
     bot-YYYY-MM-DD.db). Only the last form is written now; an old-form copy goes once a current copy
     exists for its day or it is keep_days or more days old."""
-    from datetime import date,timedelta
+    from datetime import timedelta
     days={p.stem[len(stem)+1:] for p in kept}
     oldest=(date.fromisoformat(today)-timedelta(days=keep_days-1)).isoformat()
     for path in list(folder.glob(f'{stem}_????????.db'))+list(folder.glob(f'{stem}_????-??-??.db')):
@@ -657,7 +656,6 @@ class Database:
         values.setdefault('time',datetime.now(timezone.utc).isoformat())
         for key in ('filter_rejections','signal_rejections','risk_rejections','order_rejections'):
             values[key]=json.dumps(values.get(key) or {},sort_keys=True)
-        columns=list(values)
         with self.connect() as connection:
             self._insert(connection,'scan_funnel',values)
             cutoff=(datetime.now(timezone.utc)-timedelta(days=7)).isoformat()

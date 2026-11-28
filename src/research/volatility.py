@@ -6,7 +6,6 @@ level of that hour of the day (gold and indices are much busier at the London/Ne
 Everything a forecast uses is known at the bar open; returns across market closes are dropped.
 """
 from __future__ import annotations
-import math
 
 import numpy as np
 import pandas as pd

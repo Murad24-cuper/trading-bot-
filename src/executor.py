@@ -8,6 +8,7 @@ from .logger import get_logger
 from .time_utils import mt5_epoch_to_utc
 from . import market_data, indicators as ind
 from .risk import calc_volume, calc_volume_stressed
+from .symbol_spec import tick_size as spec_tick_size, tick_value as spec_tick_value
 from .trade_rules import adverse_exit_score, continuation_metrics, may_extend, scale_out_volume, should_exit_early, stagnation_due, stop_only_tightens, stop_protects_profit
 
 log=get_logger(__name__)
@@ -359,6 +360,7 @@ class Executor:
             opened=mt5_epoch_to_utc(p.time,self.mt5); age=(now-opened).total_seconds()/60
             hold=_plan_minutes(row)
             if hold is not None:
+                self._track_peak(p,row)   # measured only; a planned trade keeps its plain exit
                 if age>=hold: actions.append(self.close_position(p.ticket,'time'))
                 continue
             if age>=float(raw['max_hold_extended_minutes']): actions.append(self.close_position(p.ticket,'time')); continue
@@ -378,7 +380,7 @@ class Executor:
                     cost_distance=0.0
                     try:
                         estimated=market_data.get_cost_estimate(self.mt5,p.symbol,float(p.volume))['cost']
-                        tv=float(info.trade_tick_value or 0) if info else 0; ts=float(info.trade_tick_size or 0) if info else 0
+                        tv=spec_tick_value(info,'plain'); ts=spec_tick_size(info)
                         if tv>0 and ts>0: cost_distance=float(estimated)*float(config.breakeven_cost_multiplier)/max(float(p.volume),1e-12)*ts/tv
                     except Exception: pass
                     protected=stop_protects_profit(direction,stop,entry,cost_distance)
@@ -430,7 +432,7 @@ class Executor:
                 protective_sl=float(p.sl or 0)
                 try:
                     cost=market_data.get_cost_estimate(self.mt5,p.symbol,float(p.volume))['cost']
-                    tick_value=float(info.trade_tick_value or 0); tick_size=float(info.trade_tick_size or 0)
+                    tick_value=spec_tick_value(info,'plain'); tick_size=spec_tick_size(info)
                     cost_distance=(cost*float(config.breakeven_cost_multiplier)/max(float(p.volume),1e-12))*tick_size/tick_value if tick_size>0 and tick_value>0 else 0.0
                     breakeven=entry+cost_distance if is_buy else entry-cost_distance
                     tighter=breakeven>protective_sl if is_buy else (protective_sl==0 or breakeven<protective_sl)
@@ -516,7 +518,7 @@ class Executor:
             if in_profit:
                 try:
                     cost=market_data.get_cost_estimate(self.mt5,position.symbol,float(position.volume))['cost']
-                    tick_value=float(info.trade_tick_value or info.trade_tick_value_profit or 0); tick_size=float(info.trade_tick_size or 0)
+                    tick_value=spec_tick_value(info,'plain'); tick_size=spec_tick_size(info)
                     distance=(float(cost)*tick_size/max(tick_value,1e-12)) if tick_size>0 and tick_value>0 else 0.0
                     stop=entry+distance if is_buy else entry-distance
                     protective=stop>float(position.sl or 0) if is_buy else (not position.sl or stop<float(position.sl))
@@ -571,6 +573,18 @@ class Executor:
             self.db.sync_external_positions(account_id,external)
         except Exception as exc:
             self._event(f'External position mirror failed: {type(exc).__name__}: {exc}','WARNING')
+    def _track_peak(self,p,row):
+        """Store the best favourable excursion in R (peak_favorable_r) of a trade; never acts on the position."""
+        try:
+            tick=self.mt5.symbol_info_tick(p.symbol)
+            if tick is None: return
+            is_buy=p.type==self.mt5.POSITION_TYPE_BUY; current=float(tick.bid if is_buy else tick.ask); entry=float(p.price_open)
+            risk=float(row.get('initial_risk') or abs(entry-float(row.get('sl') or p.sl or 0)))
+            if risk<=0: return
+            r=((current-entry) if is_buy else (entry-current))/risk
+            if r>float(row.get('peak_favorable_r') or 0): self.db.update_open_trade(row['ticket'],peak_favorable_r=r)
+        except Exception as exc:
+            self._event(f'Could not track peak ticket={getattr(p,"ticket","?")}: {type(exc).__name__}','WARNING')
     @staticmethod
     def _sl_was_moved(row):
         if not row: return False
@@ -578,7 +592,9 @@ class Executor:
             entry=float(row.get('open_price') or 0); risk=float(row.get('initial_risk') or 0); current=float(row.get('sl') or 0)
             if entry<=0 or risk<=0 or current<=0: return False
             original=entry-risk if row.get('direction')=='buy' else entry+risk
-            return abs(current-original)>max(1e-9,abs(original)*1e-9)
+            # A stop that was never touched still differs from entry±initial_risk by price rounding
+            # (7049.64 vs 7049.640013): only a difference above a millionth of the price is a real move.
+            return abs(current-original)>max(1e-9,abs(original)*1e-6)
         except (TypeError,ValueError,AttributeError): return False
     def sync_positions(self,close_reasons=None,close_data=None):
         """Reconcile DB open rows against broker positions and closing deal history."""

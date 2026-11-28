@@ -86,12 +86,9 @@ def test_unmanaged_manual_positions_are_left_to_stop_and_target():
     assert not _unmanaged({'features': json.dumps({'manual': True})}) and not _unmanaged({}) and not _unmanaged(None)
 
 
-def test_config_sections_are_added_once_and_keep_the_rest():
-    import importlib.util
-    from pathlib import Path
-    spec = importlib.util.spec_from_file_location('acs', Path(__file__).resolve().parents[1] / 'scripts' / 'add_config_sections.py')
-    acs = importlib.util.module_from_spec(spec); spec.loader.exec_module(acs)
-    text = 'a: 1  # keep me\nnotify:\n  x: 2\n'
-    new, changed = acs.add_sections(text)
-    assert changed and new.startswith('a: 1  # keep me\n') and new.index('strategy_guard:') < new.index('notify:')
-    assert acs.add_sections(new) == (new, False)
+def test_stored_weight_above_a_lowered_cap_is_capped_at_read_time(tmp_path):
+    db = Database(tmp_path / 'g.db')
+    for i in range(5): _trade(db, 100 + i, 'session_breakout', 'GOLD', 1.0, NOW - timedelta(hours=5 - i))
+    StrategyGuard(db, {}, tmp_path, magic=1, clock=lambda: NOW).refresh()          # stored with the 1.25 cap
+    capped = StrategyGuard(db, {'strategy_guard': {'max_weight_demo': 1.0}}, tmp_path, magic=1, clock=lambda: NOW)
+    assert capped.decision('session_breakout', 'GOLD')[1] == 1.0

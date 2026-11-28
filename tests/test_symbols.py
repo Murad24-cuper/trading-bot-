@@ -128,22 +128,6 @@ def test_missing_recent_bar_activity_rejects_when_session_history_is_unavailable
     monkeypatch.setattr(market_data,'get_closed_candles',lambda *args,**kwargs:pd.DataFrame())
     assert service.is_tradable('US500Cash')==(False,'no recent bar activity')
 
-def test_session_close_is_inferred_in_utc_from_repeated_hourly_gaps():
-    import pandas as pd
-    from datetime import timedelta
-    from src.sessions import next_session_close
-    stamps=[]
-    start=datetime(2026,10,19,tzinfo=timezone.utc)
-    for day in range(15):
-        current=start+timedelta(days=day)
-        if current.weekday()>=5: continue
-        last_hour=20 if current.weekday()==4 else 23
-        stamps.extend(current.replace(hour=hour) for hour in range(last_hour+1))
-    frame=pd.DataFrame({'close':range(len(stamps))},index=pd.DatetimeIndex(stamps))
-    now=datetime(2026,10,30,20,30,tzinfo=timezone.utc)
-    upcoming=next_session_close(frame,now,6)
-    assert upcoming is not None
-
 def test_market_open_check_uses_recurring_weekend_closures():
     import pandas as pd
     from datetime import timedelta

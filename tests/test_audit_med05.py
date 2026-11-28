@@ -1,7 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock
-import pytest
-from src.time_utils import detect_server_utc_offset, server_utc_offset
+from src.time_utils import detect_server_utc_offset
 
 def test_detect_server_utc_offset_uses_fallback_or_cache_on_weekend():
     mock_mt5 = MagicMock()

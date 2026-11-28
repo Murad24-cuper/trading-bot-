@@ -1,5 +1,4 @@
 from datetime import datetime,timezone,timedelta
-from pathlib import Path
 from types import SimpleNamespace
 import pytest
 from src.bot import TradingBot,BotLock

@@ -4,7 +4,6 @@ Shadow by default; executed only under DEMO exploration (0.1% risk) or when qual
 """
 from __future__ import annotations
 import math
-import numpy as np
 import pandas as pd
 from ..strategy_base import Strategy
 from ..models import Signal

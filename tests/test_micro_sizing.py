@@ -1,7 +1,6 @@
 """Tests verifying position sizing on Micro accounts without standard-lot assumptions."""
 from __future__ import annotations
-import pytest
-from src.risk import calc_volume, calc_volume_stressed
+from src.risk import calc_volume
 from src.symbols import underlying_key
 
 

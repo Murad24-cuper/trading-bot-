@@ -1,6 +1,5 @@
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone
 from types import SimpleNamespace
-import pytest
 from src.db import Database
 from src.bot import TradingBot
 

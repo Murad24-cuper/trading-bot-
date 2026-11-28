@@ -122,7 +122,6 @@ def adverse_exit_score(frame: pd.DataFrame, direction: str, config: dict) -> tup
     close = frame.close
     fast = ind.ema(close, int(config['early_exit_ema_fast']))
     slow = ind.ema(close, int(config['early_exit_ema_slow']))
-    previous = len(frame) - 2
     current = len(frame) - 1
     reasons = []
     weights = config.get('early_exit_weights', {})

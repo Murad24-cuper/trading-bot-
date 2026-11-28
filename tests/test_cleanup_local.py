@@ -1,6 +1,5 @@
 import sqlite3
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from scripts.cleanup_local import bot_running, history_to_remove, junk_paths, keep_keys
 

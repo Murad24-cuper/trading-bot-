@@ -1,5 +1,4 @@
 import pandas as pd
-import pytest
 from src.patterns.fibonacci import fibonacci_retracement
 
 def test_fibonacci_retracement_does_not_crash_when_atr_is_zero():

@@ -1,7 +1,6 @@
 """Run the Part 2 simulator against cached Parquet data; no MT5 connection needed."""
 from pathlib import Path
-from itertools import product
-import argparse,csv,json,sys
+import argparse,json,sys
 import pandas as pd
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from src.config import load_settings

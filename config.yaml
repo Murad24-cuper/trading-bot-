@@ -160,7 +160,6 @@ scanner:
   min_score: 0.0
   min_confidence: 0.55
   target_open_positions: 10     # Scanner work adapts below this target; no forced trades
-  full_rotation_seconds: 60     # Every active focus symbol receives full analysis within this window
   require_mtf_agreement: true
   mtf_min_agree: 2               # Require this many agreeing closed-bar timeframes
   mtf_ema_fast: 5               # Fast EMA for M1/M5/M15 direction agreement
@@ -206,6 +205,7 @@ strategy_guard:                 # Learns from every closed trade; pauses strateg
   min_trades: 20                 # Never judge on fewer trades
   pause_below_r: -0.15           # Pause when the blended result (live + long-history test) is this bad
   pause_days: 7                  # A pause ends by itself after this; then only newer trades count
+  max_weight_demo: 1.0            # DEMO: a winning pair is not sized above the base 1% risk
 loss_autopsy:                    # Finds conditions that keep losing; filters them when the long-history test agrees
   enabled: true
 time_machine:                    # The bot simulates every own entry on the long history first (DEMO decides; REAL only records)
@@ -233,7 +233,6 @@ news:
   blackout_minutes_after: 15
   stale_after_hours: 24          # Use blanket window only when both feeds are unavailable for a day
   refresh_hours: 6               # Public calendar cache refresh interval
-  calendar_filename: calendar_events.csv
 cost_model:
   enabled: true
   lookback_hours: 24           # Use the same UTC hour over the trailing day
@@ -242,7 +241,6 @@ cost_model:
   max_stop_ratio: 0.10         # Round-trip costs must stay below 10% of stop risk
   slippage_points: 1.0
   one_bar_delay: false         # Optional adverse one-bar delay remains off until calibrated
-  default_commission_per_lot: 0.0
 protections:
   enabled: false
   symbol_pauses_enabled: false   # Off: no 24h pause of a symbol after 3 losses or -2R in a day (rolling drawdown still applies)
@@ -289,37 +287,24 @@ brain:
   min_ev_r: 0.05
   k_neighbors: 300
   kelly_fraction: 0.25
-  max_symbols: 15                # Ten weekday focus symbols plus five discovered weekend symbols
-  max_reference_situations: 1500000
   query_exclude_same_symbol_days: 1
   checklist:
     weights: {trend: 1.0, location: 1.0, pattern: 1.0, candle: 1.0, fibonacci: 0.7, levels: 1.0, momentum: 1.0, volatility: 0.8, session: 0.5, context: 0.5}
-  acceptance: {min_trades: 500, min_profit_factor: 1.1, min_symbols: 7, calibration_error: 0.05}
-  universe_quotas: {forex: 5, indices: 4, stocks: 0, crypto: 2, metals: 2, energy: 0}
-  pca_components: 28
-  max_reference_memory_mb: 800
-  ood_percentile: 99.0            # Validation distance percentile; farther live situations are "unfamiliar"
   loss_streak_base_risk: 3        # After this many consecutive losses, brain sizing falls back to base risk
   real_risk:                      # Brain dynamic risk bounds on a REAL account (never above locked 0.25%)
     brain_min_risk_pct: 0.1
     brain_max_risk_pct: 0.25
-  purge_gap_minutes: 20
-  sample_every_minutes: 30
-  rounds: 5
-  weekend_memory_file: weekend_reference.parquet
-  retrain_day_utc: 6
 demo_risk:                        # Used ONLY when MT5 reports a DEMO account (virtual money)
   risk_per_trade_pct: 1.0         # Fixed risk per trade: 1% = $100 on $10,000 (all modes: main, weekend, exploration)
   daily_loss_limit_pct: 10.0      # Stop new entries after -10% in a UTC day
   weekly_loss_limit_pct: 25.0     # Stop new entries after -25% in a week
   brain_min_risk_pct: 1.0         # Brain dynamic risk range once it is live (gate PASS)
-  brain_max_risk_pct: 2.0         # Hard DEMO ceiling is 2% (src/risk_profile.py)
+  brain_max_risk_pct: 1.0         # Hard DEMO ceiling is 2% (src/risk_profile.py)
   rolling_drawdown_pct: 6.0       # Pause all entries for 24h after a 6% equity drop in 24h (REAL keeps protections.rolling_drawdown_pct 2%); ceiling 10%
   min_lot_max_risk_pct: 3.0       # Small balance: if 1% is below the broker minimum lot, trade the minimum lot when it risks <=3% (hard ceiling 5%; REAL never)
 self_learning:
   bandit_enabled: true       # Thompson sampling changes scan priority only; risk settings remain locked
   bandit_history_trades: 1000 # Recent closed main-mode outcomes used per weekly scan priority update
-  retrain_hour_utc: 2
   live_drift_window: 100
   live_max_calibration_error: 0.1
   live_min_expectancy_r: 0.0

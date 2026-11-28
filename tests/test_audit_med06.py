@@ -1,6 +1,4 @@
-from unittest.mock import patch, MagicMock
-from pathlib import Path
-import pytest
+from unittest.mock import patch
 from src.supervisor import write_hang_report
 
 def test_write_hang_report_accepts_child_pid_and_requests_traceback(tmp_path):

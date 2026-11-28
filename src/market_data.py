@@ -4,6 +4,7 @@ from datetime import datetime,timezone,timedelta
 import math
 from .models import AccountState
 from .time_utils import server_utc_offset
+from .symbol_spec import tick_size as spec_tick_size,tick_value as spec_tick_value
 
 def get_account_state(mt5) -> AccountState:
     a=mt5.account_info()
@@ -63,7 +64,7 @@ def get_spread_points(mt5,symbol):
 def price_distance_to_money(mt5,symbol,distance,volume):
     info=mt5.symbol_info(symbol)
     if info is None: raise RuntimeError(f'symbol_info({symbol}) failed: {mt5.last_error()}')
-    tick_size=float(getattr(info,'trade_tick_size',0) or 0); tick_value=float(getattr(info,'trade_tick_value',0) or 0)
+    tick_size=spec_tick_size(info); tick_value=spec_tick_value(info,'plain')
     if tick_size<=0 or tick_value<=0: raise ValueError(f'Invalid tick value/size for {symbol}')
     return abs(float(distance))/tick_size*tick_value*float(volume)
 
@@ -101,7 +102,7 @@ def get_cost_estimate(mt5,symbol,volume):
         commission_estimated=True
 
     from .costs import estimate_round_trip_cost
-    tick_size=float(getattr(info,'trade_tick_size',0) or 0); tick_value=float(getattr(info,'trade_tick_value',0) or 0)
+    tick_size=spec_tick_size(info); tick_value=spec_tick_value(info,'plain')
     estimate=estimate_round_trip_cost(spread_price=spread,stop_distance=max(spread,tick_size),
         tick_size=tick_size,tick_value=tick_value,volume=float(volume),
         commission_per_lot_round_trip=2*commission_per_lot)
